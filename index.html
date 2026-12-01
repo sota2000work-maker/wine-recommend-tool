@@ -176,6 +176,17 @@
   .cautionSoft { color: var(--ink-soft); font-size: 11px; margin-top: 4px; }
   #updateBanner { position: fixed; left: 50%; transform: translateX(-50%); top: calc(8px + env(safe-area-inset-top, 0px)); z-index: 60; width: auto; margin: 0; padding: 10px 16px; border: none; border-radius: 999px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,0.25); white-space: nowrap; }
   .pcard > .cautionSoft { margin-top: 0; }
+  /* 店のおすすめ・スタッフメモ・確認日（4ツール共通、2026-11-29） */
+  .featuredMark { display: inline-block; font-family: -apple-system, "Hiragino Kaku Gothic ProN", sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0; color: #fff; background: var(--accent); border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
+  .staffNote { margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); border: 1px dashed var(--border); border-radius: 6px; padding: 5px 8px; }
+  .staffNote summary { cursor: pointer; }
+  .staffNote > div { white-space: pre-wrap; color: var(--ink); margin-top: 4px; }
+  .checkedNote { color: var(--ink-soft); font-size: 11px; margin-top: 4px; }
+  .admNoteField { display: block; margin: 6px 0; }
+  #admCheckedAt { font-size: 16px; padding: 8px 10px; margin: 4px 0 8px; display: block; }
+  .admReviewRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .admReviewRow:last-child { border-bottom: none; }
+  .admReviewRow small { color: var(--ink-soft); font-size: 12px; }
   .listTools { display: grid; gap: 6px; margin: 0 0 10px; }
   .quickChips { display: flex; flex-wrap: wrap; gap: 6px; }
   .quickChips button { margin: 0; padding: 6px 12px; font-size: 13px; border-radius: 999px; border: 1px solid var(--border); background: var(--paper); color: var(--ink); }
@@ -382,6 +393,23 @@ try {
       </label>
       <label>新しい販売価格（円）<input type="number" id="admNewPrice" min="0"></label>
       <button type="button" id="admPriceButton" class="primary">価格を更新</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>店のおすすめ・スタッフメモ・確認日</legend>
+      <p class="muted">店のおすすめ：いま <b id="admFeaturedCount">0</b> 品。条件の一致度が同じとき、先に表示されます（カードに「店のおすすめ」の印が付きます）。</p>
+      <label class="admNoteField">対象商品<select id="admNoteTarget"></select></label>
+      <label class="admNoteField"><input type="checkbox" id="admFeatured">店のおすすめにする</label>
+      <label class="admNoteField">スタッフメモ（お客様向けの説明文には出ません。詳細画面でたたんで表示）<textarea id="admStaffNote" rows="3"></textarea></label>
+      <label class="admNoteField">確認日（限定・受賞などを確かめた日）<input type="date" id="admCheckedAt"></label>
+      <button type="button" id="admCheckedTodayButton" class="secondary">今日の日付を入れる</button>
+      <button type="button" id="admNoteButton" class="primary">この内容で保存</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>見直しが必要な商品（<span id="admReviewCount">0</span> 品）</legend>
+      <p class="muted">限定・受賞・販売量No.1などの記述があり、確認日がない、または確認から半年たった商品です。現物や公式サイトで確かめたら、「選ぶ」から確認日を入れてください。</p>
+      <div id="admReviewList"></div>
     </fieldset>
 
     <fieldset>
@@ -684,7 +712,7 @@ function passesFilters(product, criteria) {
 function rankProducts(products, criteria, topN) {
   const active = products.filter((p) => p.status !== 'discontinued' && matchesFreeText(p, criteria.freeText) && passesFilters(p, criteria));
   const scored = active.map((p) => ({ product: p, ...scoreProduct(p, criteria) }));
-  scored.sort((a, b) => b.score - a.score || b.matchedCount - a.matchedCount);
+  scored.sort(compareScored); // 同点なら店のおすすめを先に（compareScored は下の4ツール共通部分）
   return scored.slice(0, topN);
 }
 
@@ -715,6 +743,48 @@ function orderHits(hits, mode) {
   if (mode !== 'priceAsc' && mode !== 'priceDesc') return hits.slice();
   const isFull = (e) => !(e.totalCriteria > 0) || e.score === 1;
   return sortEntries(hits.filter(isFull), mode).concat(sortEntries(hits.filter((e) => !isFull(e)), mode));
+}
+
+// ---------- 4ツール共通：店のおすすめ・確認日（2026-11-29） ----------
+
+// 店のおすすめ（シートの featured 列）。TRUE（真偽値）でも "true"（文字）でも印とみなす
+function isFeatured(p) { return !!p && (p.featured === true || String(p.featured).toLowerCase() === 'true'); }
+
+// 結果の並び：一致度 → 合った条件の数 → 店のおすすめ → シートの順（sort は順番を保つ）
+function compareScored(a, b) {
+  return b.score - a.score || b.matchedCount - a.matchedCount || isFeatured(b.product) - isFeatured(a.product);
+}
+
+// 時期が変わると古くなる記述（限定・受賞・販売量No.1・〇年連続・唯一・新商品・リニューアル・〇年ヴィンテージ）。
+// 「初の」「1979年に発売」のような昔の事実は古くならないので含めない。「No.1ヴォルト」は熟成庫の名前なので除く
+const TIME_SENSITIVE_RE = /限定|受賞|金賞|銀賞|銅賞|グランプリ|メダル|トロフィー|販売量|販売数量|売上(No|トップ|1位|第1位)|シェア(No|トップ|1位)|\d+年連続|No\.\s?1(?!ヴォルト)|唯一|新商品|新発売|リニューアル|\d{4}年ヴィンテージ/;
+function isTimeSensitive(p) { return !!p && TIME_SENSITIVE_RE.test([p.highlight, p.trivia].filter(Boolean).join(' ')); }
+
+// 確認日（checkedAt 列）を「2026-11-28」の形にそろえる。シートが日付として保存すると
+// 「2026-11-27T15:00:00.000Z」の形で届くので、日本時間の日付に直す。読めなければ ''
+function checkedDateText(v) {
+  if (v === null || v === undefined || v === '') return '';
+  const s = String(v).trim();
+  const m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  const t = Date.parse(s);
+  if (!Number.isFinite(t)) return '';
+  return new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+// 今日の日付（日本時間）を「2026-11-29」の形で
+function todayText(now) { return new Date((now === undefined ? Date.now() : now) + 9 * 3600 * 1000).toISOString().slice(0, 10); }
+
+function daysBetween(fromText, toText) {
+  return Math.round((Date.parse(toText + 'T00:00:00Z') - Date.parse(fromText + 'T00:00:00Z')) / 86400000);
+}
+
+// 見直しが必要か：時期ものの記述があり、確認日がない、または確認日から半年（180日）以上たった
+const REVIEW_DAYS = 180;
+function needsReview(p, today) {
+  if (!isTimeSensitive(p)) return false;
+  const d = checkedDateText(p.checkedAt);
+  return !d || daysBetween(d, today) >= REVIEW_DAYS;
 }
 
 
@@ -1317,6 +1387,92 @@ function confidenceCaution(p) {
   return mid ? `<div class="cautionSoft">一部未確認の情報があります（${mid}）</div>` : '';
 }
 
+// 店のおすすめの印・スタッフメモ・確認日の表示（4ツール共通、2026-11-29）
+function featuredMarkHtml(p) { return isFeatured(p) ? '<span class="featuredMark">店のおすすめ</span>' : ''; }
+
+// スタッフメモは、お客様に画面を見せても目に入らないよう、たたんで出す（タップで開く）
+function staffNoteHtml(p) {
+  const note = p && p.staffNote ? String(p.staffNote).trim() : '';
+  return note ? '<details class="staffNote"><summary>スタッフメモあり（タップで開く）</summary><div>' + escapeHtml(note) + '</div></details>' : '';
+}
+
+// 限定・受賞などの記述がある商品だけ、確認した日を小さく出す（確認日がなければ出さない）
+function checkedNoteHtml(p) {
+  const d = checkedDateText(p && p.checkedAt);
+  return d && isTimeSensitive(p) ? '<div class="checkedNote">限定・受賞などの情報は ' + d + ' 時点で確認したものです</div>' : '';
+}
+
+// ---------- 4ツール共通：管理タブ「店のおすすめ・スタッフメモ・確認日」「見直しが必要な商品」（2026-11-29） ----------
+
+function fillNoteForm(code) {
+  const p = PRODUCTS.find((x) => x.code === code);
+  document.getElementById('admFeatured').checked = isFeatured(p);
+  document.getElementById('admStaffNote').value = p && p.staffNote ? String(p.staffNote) : '';
+  document.getElementById('admCheckedAt').value = p ? checkedDateText(p.checkedAt) : '';
+}
+
+// 同期のたびに作り直す。先頭は「選んでください」、選んでいた商品が残っていればそのまま保つ（入力途中の欄は消さない）
+function populateNoteAdmin() {
+  const select = document.getElementById('admNoteTarget');
+  const selected = select.value;
+  const featured = PRODUCTS.filter(isFeatured);
+  document.getElementById('admFeaturedCount').textContent = featured.length;
+  const ordered = featured.concat(PRODUCTS.filter((p) => !isFeatured(p)));
+  select.innerHTML = '<option value="">（商品を選んでください）</option>' + ordered.map((p) =>
+    '<option value="' + escapeHtml(p.code) + '">' + (isFeatured(p) ? '★ ' : '') + escapeHtml(p.name) + '</option>').join('');
+  select.value = PRODUCTS.some((p) => p.code === selected) ? selected : '';
+  if (select.value !== selected) fillNoteForm(select.value);
+
+  const today = todayText();
+  const review = PRODUCTS.filter((p) => needsReview(p, today));
+  document.getElementById('admReviewCount').textContent = review.length;
+  document.getElementById('admReviewList').innerHTML = review.map((p) => {
+    const d = checkedDateText(p.checkedAt);
+    const word = ([p.highlight, p.trivia].filter(Boolean).join(' ').match(TIME_SENSITIVE_RE) || [''])[0];
+    const why = d ? '確認から' + daysBetween(d, today) + '日' : '確認日なし';
+    return '<div class="admReviewRow"><span>' + escapeHtml(p.name) + '<br><small>「' + escapeHtml(word) + '」・' + why + '</small></span>'
+      + '<button type="button" class="secondary admReviewPickBtn" data-code="' + escapeHtml(p.code) + '">選ぶ</button></div>';
+  }).join('') || '<p class="muted">見直しが必要な商品はありません</p>';
+  document.querySelectorAll('.admReviewPickBtn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      select.value = btn.getAttribute('data-code');
+      fillNoteForm(select.value);
+      select.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  });
+}
+
+document.getElementById('admNoteTarget').addEventListener('change', (e) => fillNoteForm(e.target.value));
+document.getElementById('admCheckedTodayButton').addEventListener('click', () => {
+  document.getElementById('admCheckedAt').value = todayText();
+});
+
+document.getElementById('admNoteButton').addEventListener('click', async () => {
+  const code = document.getElementById('admNoteTarget').value;
+  if (!code) { showAdminMsg('対象商品を選んでください', false); return; }
+  const note = document.getElementById('admStaffNote').value.trim();
+  const patch = {
+    featured: document.getElementById('admFeatured').checked ? true : null,
+    // 「=」「+」「-」「@」で始まるとシートが数式として扱うので、先頭に ' を付けて文字として保存する
+    staffNote: note ? (/^[=+\-@]/.test(note) ? "'" + note : note) : null,
+    checkedAt: document.getElementById('admCheckedAt').value || null,
+  };
+  const name = (PRODUCTS.find((p) => p.code === code) || {}).name || code;
+  const success = await callAppsScript({ action: 'update', code, patch });
+  if (!success) return;
+  // シートの1行目に列の見出しがないと、書き込みは黙って捨てられる。読み直して確かめる
+  const after = PRODUCTS.find((p) => p.code === code);
+  const saved = !!after && isFeatured(after) === (patch.featured === true)
+    && (after.staffNote ? String(after.staffNote).trim() : '') === note
+    && checkedDateText(after.checkedAt) === (patch.checkedAt || '');
+  if (saved) {
+    showAdminMsg('「' + escapeHtml(name) + '」の店のおすすめ・メモ・確認日を保存しました', true);
+  } else {
+    showAdminMsg('保存した内容がシートから読み戻せませんでした。シートの1行目に featured・staffNote・checkedAt の見出しがあるか確認してください', false);
+  }
+  fillNoteForm(code);
+});
+
 function cardClasses(product) {
   return [wineColorClass(product.color), product.sparkling ? 'wine-sparkling' : ''].filter(Boolean).join(' ');
 }
@@ -1475,7 +1631,7 @@ function productCardHtml(p, opts) {
     <div class="card pcard${hasThumb(p) ? '' : ' noimg'}${extraClass ? ' ' + extraClass : ''}" data-code="${escapeHtml(p.code)}">
       ${thumbHtml(p)}
       <div>
-        <h3>${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
+        <h3>${featuredMarkHtml(p)}${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
         <div class="pcPrice">${price}${spec ? `<small>${escapeHtml(spec)}</small>` : ''}</div>
         <div class="meta">${escapeHtml(cardOriginText(p))}</div>
         ${o.badge || ''}
@@ -1657,7 +1813,7 @@ function openDetail(code) {
     .map(([tag, reason]) => `<div class="reason"><b>${escapeHtml(tag)}</b>：${escapeHtml(reason)}</div>`).join('');
   document.getElementById('detailContent').innerHTML = `
     ${thumbHtml(p)}
-    <h2>${swatchesHtml(p)}${escapeHtml(p.name)}</h2>
+    <h2>${featuredMarkHtml(p)}${swatchesHtml(p)}${escapeHtml(p.name)}</h2>
     <div class="muted">${escapeHtml(p.producer) || ''}</div>
     ${metaLineHtml(p)}
     ${isTrue(p.vegan) ? `<div>${veganTagHtml(p)}<span class="muted">根拠: ${escapeHtml(p.veganSource) || '未記入'}</span></div>` : ''}
@@ -1671,6 +1827,8 @@ function openDetail(code) {
     ${p.trivia ? `<h3>商品情報</h3><div class="trivia">${escapeHtml(p.trivia)}</div>` : ''}
     ${p.status === 'discontinued' ? '<div class="caution">現在は取扱終了商品です</div>' : ''}
     ${confidenceCaution(p)}
+    ${checkedNoteHtml(p)}
+    ${staffNoteHtml(p)}
     <div class="code" style="margin-top:8px;">商品コード: ${escapeHtml(p.code)}</div>
   `;
   document.getElementById('detailOverlay').classList.remove('hidden');
@@ -1725,6 +1883,7 @@ function fillAdminTargetSelect(id, products, withPrice) {
 }
 
 function populateAdminSelects() {
+  populateNoteAdmin(); // 店のおすすめ・メモ・確認日の欄と見直し一覧（4ツール共通）
   const active = PRODUCTS; // サーバー側で既に取扱中のみに絞り込まれている
   const discontinued = ADMIN_DISCONTINUED; // 管理パスコードで認証済みの場合のみ入っている
   fillAdminTargetSelect('admPriceTarget', active, true);
