@@ -220,6 +220,16 @@
     body { padding: 10px 8px 28px; font-size: 15px; }
     label { display: block; }
   }
+  /* 取り寄せ候補（4ツール共通、2026-12-05） */
+  .backorderDivider { margin: 20px 0 10px; padding: 10px 8px 0; border-top: 2px dashed #9a9a9a; text-align: center; font-weight: bold; color: #555; }
+  .backorderDivider small { display: block; font-weight: normal; font-size: 12px; margin-top: 2px; }
+  .backorderGroup .pcard { opacity: 0.85; }
+  .backorderMark { display: inline-block; font-size: 11px; font-weight: bold; color: #fff; background: #777; border-radius: 4px; padding: 1px 6px; margin-right: 6px; vertical-align: middle; }
+  .admStatusField { display: block; margin: 8px 0; }
+  .admStatusField select { display: block; width: 100%; margin-top: 4px; }
+  .admStatusInfo { margin: 6px 0; font-size: 14px; }
+  .admStatusBtns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .admStatusBtns button:disabled { opacity: 0.4; }
 </style>
 <script>
 // 認証済みの端末（パスコードとデータが保存済み）では、パスコード画面を最初から隠してちらつきを防ぐ（2026-11-28）
@@ -353,7 +363,7 @@ try {
 
 <section id="tab-admin" class="tabPanel">
   <div id="adminGate">
-    <p class="muted">追加・価格改定・取扱終了の操作には、閲覧用とは別の管理パスコードが必要です。</p>
+    <p class="muted">追加・価格改定・状態の変更の操作には、閲覧用とは別の管理パスコードが必要です。</p>
     <input type="password" id="adminPasscode" placeholder="管理パスコード">
     <button type="button" id="adminUnlockButton" class="secondary">管理画面を開く</button>
   </div>
@@ -412,25 +422,19 @@ try {
       <div id="admReviewList"></div>
     </fieldset>
 
-    <fieldset>
-      <legend>取扱終了 / 再開</legend>
-      <label>取扱終了にする商品
-        <select id="admDiscontinueTarget"></select>
-      </label>
-      <button type="button" id="admDiscontinueButton" class="secondary">取扱終了にする</button>
-
-      <label>取扱を再開する商品
-        <select id="admReactivateTarget"></select>
-      </label>
-      <button type="button" id="admReactivateButton" class="secondary">取扱を再開する</button>
-
+    <fieldset id="admStatusFieldset">
+      <legend>状態の変更（取扱中・取り寄せ候補・終売）</legend>
+      <p class="muted">取り寄せ候補＝店頭にはないが、お取り寄せできるかもしれない商品です。お客様画面の最後尾に「店頭にありません」として出ます。<br>終売＝メーカー終売や、一回きりの限定品の売り切れなど、もう出さない商品です。</p>
+      <label class="admStatusField">対象商品<select id="admStatusTarget"></select></label>
+      <div id="admStatusInfo" class="admStatusInfo"></div>
+      <div class="admStatusBtns">
+        <button type="button" id="admToActiveButton" class="secondary">取扱中に戻す</button>
+        <button type="button" id="admToBackorderButton" class="secondary">取り寄せ候補へ</button>
+        <button type="button" id="admToDiscontinuedButton" class="secondary">終売（隠す）</button>
+      </div>
       <hr style="margin:16px 0;">
-
-      <label>完全に削除する商品（取扱終了中のみ）
-        <select id="admDeleteTarget"></select>
-      </label>
+      <label class="admStatusField">完全に削除する商品（終売のみ）<select id="admDeleteTarget"></select></label>
       <button type="button" id="admDeleteButton" class="secondary">完全に削除する</button>
-
       <div id="admDeleteConfirm" class="hidden" style="border:2px solid #b3261e;border-radius:8px;padding:10px;margin-top:8px;">
         <p><b id="admDeleteConfirmName"></b> を完全に削除します。<br>この操作は元に戻せません。よろしいですか？</p>
         <button type="button" id="admDeleteConfirmButton" class="secondary" style="color:#b3261e;">はい、完全に削除する</button>
@@ -785,6 +789,48 @@ function needsReview(p, today) {
   if (!isTimeSensitive(p)) return false;
   const d = checkedDateText(p.checkedAt);
   return !d || daysBetween(d, today) >= REVIEW_DAYS;
+}
+
+// ---------- 4ツール共通：状態（取扱中・取り寄せ候補・終売）（2026-12-05） ----------
+// status 列：'active'（空も取扱中）／'backorder'（取り寄せ候補：店頭にないが取り寄せできるかもしれない。
+// お客様画面の最後尾に「店頭にありません」として出す）／'discontinued'（終売：出さない）
+
+function isBackorder(p) { return !!p && p.status === 'backorder'; }
+function isDiscontinued(p) { return !!p && p.status === 'discontinued'; }
+function statusOf(p) { return isBackorder(p) ? 'backorder' : isDiscontinued(p) ? 'discontinued' : 'active'; }
+const STATUS_LABELS = { active: '取扱中', backorder: '取り寄せ候補', discontinued: '終売' };
+
+// おすすめに出す取り寄せ候補の上限
+const BACKORDER_RECOMMEND_MAX = 3;
+
+// おすすめの結果（rankProducts の戻り値＝一致度順）を、店頭の分と取り寄せ候補に分ける。
+// 取り寄せ候補は一致度の上位 BACKORDER_RECOMMEND_MAX 件を選んでから、店頭の分と同じ並び順で並べる
+function splitRecommendHits(hits, mode) {
+  return {
+    onShelf: orderHits(hits.filter((e) => !isBackorder(e.product)), mode),
+    backorder: orderHits(hits.filter((e) => isBackorder(e.product)).slice(0, BACKORDER_RECOMMEND_MAX), mode),
+  };
+}
+
+// 一覧タブ：{ product } の配列を店頭の分と取り寄せ候補（全件）に分け、それぞれの中で並べ替える
+function splitListEntries(entries, mode) {
+  return {
+    onShelf: sortEntries(entries.filter((e) => !isBackorder(e.product)), mode),
+    backorder: sortEntries(entries.filter((e) => isBackorder(e.product)), mode),
+  };
+}
+
+// 価格の表示。取り寄せ候補は今の売価で取り寄せられるとは限らないので「参考」を付ける
+function priceText(p) {
+  if (!p || p.price === null || p.price === undefined) return '価格不明';
+  return (isBackorder(p) ? '参考 ' : '') + p.price.toLocaleString() + '円';
+}
+
+// 限定の印（limited 列）。管理画面でだけ使う（お客様画面には出さない）
+const LIMITED_LABELS = { once: '一回きりの限定（本数限定・コラボなど）', series: 'シリーズ限定（年次・季節など）' };
+function limitedOf(p) {
+  const v = p && p.limited ? String(p.limited).trim() : '';
+  return v === 'once' || v === 'series' ? v : '';
 }
 
 
@@ -1147,7 +1193,8 @@ async function syncFromServer(passcode, silent, adminPasscode) {
       return { ok: false, reason: 'invalid' };
     }
     if (!data.products) throw new Error('invalid_response');
-    PRODUCTS = data.products;
+    // 取り寄せ候補（status=backorder）は別の欄で届く。古い Apps Script では届かない（空のまま）
+    PRODUCTS = data.products.concat(data.backorderProducts || []);
     saveCache(PRODUCTS);
     updateSyncStatus();
     renderListResults();
@@ -1370,7 +1417,7 @@ function escapeHtml(str) {
 }
 
 function metaLineHtml(p) {
-  const price = p.price === null || p.price === undefined ? '価格不明' : p.price.toLocaleString() + '円';
+  const price = priceText(p); // 取り寄せ候補は「参考 ○円」
   const size = p.size ? '（' + escapeHtml(p.size) + '）' : '';
   const region = p.region ? '（' + escapeHtml(p.region) + '）' : '';
   return `<div class="meta">${price}${size} ／ ${escapeHtml(colorMetaText(p)) || ''} ／ ${escapeHtml(p.country) || '産地不明'}${region}</div>`;
@@ -1388,7 +1435,7 @@ function confidenceCaution(p) {
 }
 
 // 店のおすすめの印・スタッフメモ・確認日の表示（4ツール共通、2026-11-29）
-function featuredMarkHtml(p) { return isFeatured(p) ? '<span class="featuredMark">店のおすすめ</span>' : ''; }
+function featuredMarkHtml(p) { return isFeatured(p) && !isBackorder(p) ? '<span class="featuredMark">店のおすすめ</span>' : ''; }
 
 // スタッフメモは、お客様に画面を見せても目に入らないよう、たたんで出す（タップで開く）
 function staffNoteHtml(p) {
@@ -1401,6 +1448,101 @@ function checkedNoteHtml(p) {
   const d = checkedDateText(p && p.checkedAt);
   return d && isTimeSensitive(p) ? '<div class="checkedNote">限定・受賞などの情報は ' + d + ' 時点で確認したものです</div>' : '';
 }
+
+// ---------- 4ツール共通：管理タブ「状態の変更」（2026-12-05） ----------
+
+let pendingDeleteCode = null;
+
+// 管理画面で扱う全商品（取扱中＋取り寄せ候補＋終売。終売は管理パスコードで開いたときだけ入る）
+function adminAllProducts() { return PRODUCTS.concat(ADMIN_DISCONTINUED); }
+
+function statusOptionsHtml(status) {
+  const list = adminAllProducts().filter((p) => statusOf(p) === status);
+  if (!list.length) return '';
+  return '<optgroup label="' + STATUS_LABELS[status] + '（' + list.length + '品）">'
+    + list.map((p) => '<option value="' + escapeHtml(p.code) + '">' + escapeHtml(p.name) + '</option>').join('') + '</optgroup>';
+}
+
+// 同期のたびに作り直す。選んでいた商品が残っていればそのまま保つ
+function populateStatusAdmin() {
+  const select = document.getElementById('admStatusTarget');
+  const selected = select.value;
+  select.innerHTML = '<option value="">（商品を選んでください）</option>'
+    + statusOptionsHtml('active') + statusOptionsHtml('backorder') + statusOptionsHtml('discontinued');
+  select.value = adminAllProducts().some((p) => p.code === selected) ? selected : '';
+  showStatusInfo();
+
+  const del = document.getElementById('admDeleteTarget');
+  const delSelected = del.value;
+  del.innerHTML = '<option value="">（商品を選んでください）</option>'
+    + ADMIN_DISCONTINUED.map((p) => '<option value="' + escapeHtml(p.code) + '">' + escapeHtml(p.name) + '</option>').join('');
+  del.value = ADMIN_DISCONTINUED.some((p) => p.code === delSelected) ? delSelected : '';
+  pendingDeleteCode = null;
+  document.getElementById('admDeleteConfirm').classList.add('hidden');
+}
+
+function selectedStatusProduct() {
+  const code = document.getElementById('admStatusTarget').value;
+  return adminAllProducts().find((p) => p.code === code) || null;
+}
+
+// 今の状態と限定の印を出し、今と同じ状態のボタンは押せないようにする
+function showStatusInfo() {
+  const p = selectedStatusProduct();
+  const st = p ? statusOf(p) : '';
+  const lim = p ? limitedOf(p) : '';
+  document.getElementById('admStatusInfo').innerHTML = p
+    ? '今の状態：<b>' + STATUS_LABELS[st] + '</b>' + (lim ? '　／　限定：' + LIMITED_LABELS[lim] : '') : '';
+  document.getElementById('admToActiveButton').disabled = !p || st === 'active';
+  document.getElementById('admToBackorderButton').disabled = !p || st === 'backorder';
+  document.getElementById('admToDiscontinuedButton').disabled = !p || st === 'discontinued';
+}
+
+async function changeStatus(status) {
+  const p = selectedStatusProduct();
+  if (!p) { showAdminMsg('対象商品を選んでください', false); return; }
+  const lim = limitedOf(p);
+  if (status === 'backorder' && lim === 'once'
+    && !confirm('「' + p.name + '」は一回きりの限定品です。売り切れなら「終売」が合っています。それでも取り寄せ候補にしますか？')) return;
+  const success = await callAppsScript({ action: 'setStatus', code: p.code, status });
+  if (!success) return;
+  let msg = '「' + escapeHtml(p.name) + '」を' + STATUS_LABELS[status] + 'にしました';
+  if (status === 'active' && lim === 'series') msg += '。シリーズ限定の再入荷です。年版・度数・説明文が今の商品と合っているか見直してください';
+  showAdminMsg(msg, true);
+}
+
+document.getElementById('admStatusTarget').addEventListener('change', showStatusInfo);
+document.getElementById('admToActiveButton').addEventListener('click', () => changeStatus('active'));
+document.getElementById('admToBackorderButton').addEventListener('click', () => changeStatus('backorder'));
+document.getElementById('admToDiscontinuedButton').addEventListener('click', () => changeStatus('discontinued'));
+
+document.getElementById('admDeleteTarget').addEventListener('change', () => {
+  pendingDeleteCode = null;
+  document.getElementById('admDeleteConfirm').classList.add('hidden');
+});
+
+document.getElementById('admDeleteButton').addEventListener('click', () => {
+  const code = document.getElementById('admDeleteTarget').value;
+  if (!code) { showAdminMsg('対象商品を選んでください', false); return; }
+  pendingDeleteCode = code;
+  const product = ADMIN_DISCONTINUED.find((p) => p.code === code);
+  document.getElementById('admDeleteConfirmName').textContent = product ? product.name : code;
+  document.getElementById('admDeleteConfirm').classList.remove('hidden');
+});
+
+document.getElementById('admDeleteCancelButton').addEventListener('click', () => {
+  pendingDeleteCode = null;
+  document.getElementById('admDeleteConfirm').classList.add('hidden');
+});
+
+document.getElementById('admDeleteConfirmButton').addEventListener('click', async () => {
+  const code = pendingDeleteCode;
+  if (!code) return;
+  pendingDeleteCode = null;
+  document.getElementById('admDeleteConfirm').classList.add('hidden');
+  const success = await callAppsScript({ action: 'delete', code });
+  if (success) showAdminMsg('完全に削除しました', true);
+});
 
 // ---------- 4ツール共通：管理タブ「店のおすすめ・スタッフメモ・確認日」「見直しが必要な商品」（2026-11-29） ----------
 
@@ -1617,11 +1759,26 @@ function listQuickMatch(p, value) { return value === 'スパークリング' ? i
 
 // ---------- 3ツール共通：商品カード ----------
 
+// 取り寄せ候補の区切りと、その下のカード（0件なら何も出さない）
+function backorderSectionHtml(cardsHtml, count) {
+  if (!count) return '';
+  return '<div class="backorderDivider">ここから下は店頭にありません'
+    + '<small>お取り寄せできるかはスタッフにご確認ください<br>（価格は参考です）</small></div>'
+    + '<div class="backorderGroup">' + cardsHtml + '</div>';
+}
+
+// 詳細画面の状態の注意書き
+function statusNoteHtml(p) {
+  if (isBackorder(p)) return '<div class="caution">現在店頭にありません。お取り寄せできるかはスタッフにお尋ねください（価格は参考です）</div>';
+  if (isDiscontinued(p)) return '<div class="caution">終売のため、現在はお取り扱いしていません</div>';
+  return '';
+}
+
 // ツールごとの部分（cardSpecText / cardOriginText / cardTagsHtml / cardHighlightText /
 // cardTitlePrefixHtml / cardExtraClass / cardReasonHtml）は「ツールごとに違う部分」で定義する。
 function productCardHtml(p, opts) {
   const o = opts || {};
-  const price = p.price === null || p.price === undefined ? '価格不明' : p.price.toLocaleString() + '円';
+  const price = priceText(p); // 取り寄せ候補は「参考 ○円」
   const spec = cardSpecText(p);
   const hlText = cardHighlightText(p);
   const highlight = o.highlight && hlText
@@ -1631,7 +1788,7 @@ function productCardHtml(p, opts) {
     <div class="card pcard${hasThumb(p) ? '' : ' noimg'}${extraClass ? ' ' + extraClass : ''}" data-code="${escapeHtml(p.code)}">
       ${thumbHtml(p)}
       <div>
-        <h3>${featuredMarkHtml(p)}${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
+        <h3>${isBackorder(p) ? '<span class="backorderMark">店頭になし</span>' : ''}${featuredMarkHtml(p)}${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
         <div class="pcPrice">${price}${spec ? `<small>${escapeHtml(spec)}</small>` : ''}</div>
         <div class="meta">${escapeHtml(cardOriginText(p))}</div>
         ${o.badge || ''}
@@ -1669,7 +1826,7 @@ function renderResultCard(entry) {
   return productCardHtml(entry.product, { badge, highlight: true, extra: cardReasonHtml(entry) });
 }
 
-let lastResults = { has: false, withCriteria: false, fullCount: 0, shown: 0 };
+let lastResults = { has: false, withCriteria: false, fullCount: 0, shown: 0, backorder: 0 };
 
 // 一度に出す件数。条件や並び順を変えたら最初の件数に戻す（keepLimit は「もっと見る」のときだけ true）
 const RESULTS_PAGE = 20;
@@ -1681,7 +1838,7 @@ function runSearch(keepLimit) {
   const resultsEl = document.getElementById('results');
   const bar = document.getElementById('resultsBar');
   if (!hasAnyCriteria(criteria)) {
-    lastResults = { has: false, withCriteria: false, fullCount: 0, shown: 0 };
+    lastResults = { has: false, withCriteria: false, fullCount: 0, shown: 0, backorder: 0 };
     bar.classList.add('hidden');
     resultsEl.innerHTML = '<p class="muted">条件をタップすると、ここに結果が出ます。</p>';
     updateDock();
@@ -1690,26 +1847,34 @@ function runSearch(keepLimit) {
   const all = rankProducts(PRODUCTS, criteria, Infinity);
   const withCriteria = all.length > 0 && all[0].totalCriteria > 0;
   // 条件が1つも合わない商品（一致度0%）は出さない。フリーワードだけのときは全件が「一致」
-  const hits = withCriteria ? all.filter((e) => e.score > 0) : all;
-  const fullCount = withCriteria ? hits.filter((e) => e.score === 1).length : hits.length;
+  const matched = withCriteria ? all.filter((e) => e.score > 0) : all;
+  // 店頭の分と取り寄せ候補（最大3件）に分ける。取り寄せ候補は店頭の分を全部見せた後の最後尾に出す
+  const split = splitRecommendHits(matched, document.getElementById('resultsSort').value);
+  const ordered = split.onShelf;
+  const backorderHits = split.backorder;
+  const fullCount = withCriteria ? ordered.filter((e) => e.score === 1).length : ordered.length;
   // 全件を並べ替えてから先頭 resultsLimit 件を出す（続きは「もっと見る」）
-  const ordered = orderHits(hits, document.getElementById('resultsSort').value);
   const top = ordered.slice(0, resultsLimit);
   const rest = ordered.length - top.length;
-  const partialCount = hits.length - fullCount;
-  lastResults = { has: true, withCriteria, fullCount, shown: hits.length };
+  const partialCount = ordered.length - fullCount;
+  lastResults = { has: true, withCriteria, fullCount, shown: ordered.length, backorder: backorderHits.length };
 
   const notes = [];
   if (withCriteria && partialCount > 0) notes.push(`ほかに一部だけ合うもの ${partialCount}件`);
+  if (backorderHits.length > 0) notes.push(`店頭にない取り寄せ候補 ${backorderHits.length}件`);
   if (rest > 0) notes.push(`${top.length}件まで表示中（続きは下の「もっと見る」）`);
-  const countHtml = (withCriteria ? `▼ 条件に全部合う ${fullCount}件` : `▼ ${hits.length}件`)
+  const countHtml = (withCriteria ? `▼ 条件に全部合う ${fullCount}件` : `▼ ${ordered.length}件`)
     + (notes.length ? `<small>${notes.join('／')}</small>` : '');
   document.getElementById('resultsCount').innerHTML = countHtml;
   bar.classList.remove('hidden');
-  resultsEl.innerHTML = top.length > 0
+  const backorderHtml = rest > 0 ? '' : backorderSectionHtml(backorderHits.map(renderResultCard).join(''), backorderHits.length);
+  resultsEl.innerHTML = (top.length > 0
     ? top.map(renderResultCard).join('')
       + (rest > 0 ? `<button type="button" id="resultsMoreButton" class="secondary" style="width:100%;">もっと見る（残り${rest}件）</button>` : '')
-    : '<p class="muted">条件に合う商品が見つかりませんでした。条件を減らしてお試しください。</p>';
+    : (backorderHits.length > 0
+      ? '<p class="muted">店頭の商品には条件に合うものがありませんでした。</p>'
+      : '<p class="muted">条件に合う商品が見つかりませんでした。条件を減らしてお試しください。</p>'))
+    + backorderHtml;
   updateDock();
 }
 
@@ -1727,7 +1892,8 @@ function updateDock() {
   const onRecommend = document.getElementById('tab-recommend').classList.contains('active');
   if (!lastResults.has || resultsVisible || !onRecommend) { dock.classList.add('hidden'); return; }
   let label;
-  if (!lastResults.withCriteria) label = `結果を見る ↓（${lastResults.fullCount}件）`;
+  if (lastResults.shown === 0 && lastResults.backorder > 0) label = `結果を見る ↓（取り寄せ候補 ${lastResults.backorder}件）`;
+  else if (!lastResults.withCriteria) label = `結果を見る ↓（${lastResults.fullCount}件）`;
   else if (lastResults.fullCount > 0) label = `結果を見る ↓（全部合う ${lastResults.fullCount}件）`;
   else label = `結果を見る ↓（一部だけ合う ${lastResults.shown}件）`;
   document.getElementById('resultsDockButton').textContent = label;
@@ -1786,13 +1952,16 @@ document.getElementById('listQuickChips').addEventListener('click', (e) => {
 
 function renderListResults() {
   const q = (document.getElementById('listSearch').value || '').trim();
-  const active = PRODUCTS.filter((p) => p.status !== 'discontinued');
-  const filtered = listTextFilter(active, q).filter((p) => !listQuick || listQuickMatch(p, listQuick));
-  const sorted = sortEntries(filtered.map((p) => ({ product: p })), document.getElementById('listSort').value);
-  document.getElementById('listCount').textContent = `${sorted.length}件`;
-  document.getElementById('listResults').innerHTML = sorted.length
-    ? sorted.map((e) => productCardHtml(e.product)).join('')
-    : '<p class="muted">該当する商品がありません。</p>';
+  const visible = PRODUCTS.filter((p) => !isDiscontinued(p));
+  const filtered = listTextFilter(visible, q).filter((p) => !listQuick || listQuickMatch(p, listQuick));
+  // 店頭の分と取り寄せ候補（全件）に分け、それぞれの中で並べ替える。取り寄せ候補は常に最後尾
+  const split = splitListEntries(filtered.map((p) => ({ product: p })), document.getElementById('listSort').value);
+  const n = split.onShelf.length, b = split.backorder.length;
+  document.getElementById('listCount').textContent = b ? `${n}件（ほか取り寄せ候補${b}件）` : `${n}件`;
+  document.getElementById('listResults').innerHTML = (n
+    ? split.onShelf.map((e) => productCardHtml(e.product)).join('')
+    : (b ? '<p class="muted">店頭の商品には該当がありません。</p>' : '<p class="muted">該当する商品がありません。</p>'))
+    + backorderSectionHtml(split.backorder.map((e) => productCardHtml(e.product)).join(''), b);
 }
 
 document.getElementById('listResults').addEventListener('click', (e) => {
@@ -1825,7 +1994,7 @@ function openDetail(code) {
     <div>${(p.pairingTags || []).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>
     ${pairingReasonLines}
     ${p.trivia ? `<h3>商品情報</h3><div class="trivia">${escapeHtml(p.trivia)}</div>` : ''}
-    ${p.status === 'discontinued' ? '<div class="caution">現在は取扱終了商品です</div>' : ''}
+    ${statusNoteHtml(p)}
     ${confidenceCaution(p)}
     ${checkedNoteHtml(p)}
     ${staffNoteHtml(p)}
@@ -1858,9 +2027,6 @@ document.getElementById('adminUnlockButton').addEventListener('click', async () 
   document.getElementById('adminBody').style.display = 'block';
 });
 
-// 確認欄に名前を出した商品だけを削除する（確認欄を出した後にプルダウンを変えても、別の商品は消えない）
-let pendingDeleteCode = null;
-
 // 追加フォームの選択肢は起動時に1回だけ作る（同期のたびに作り直すと、入力途中の色やチェックが消えるため）
 function initAdminForm() {
   renderSelectOptions('admColor', COLORS);
@@ -1884,14 +2050,9 @@ function fillAdminTargetSelect(id, products, withPrice) {
 
 function populateAdminSelects() {
   populateNoteAdmin(); // 店のおすすめ・メモ・確認日の欄と見直し一覧（4ツール共通）
-  const active = PRODUCTS; // サーバー側で既に取扱中のみに絞り込まれている
-  const discontinued = ADMIN_DISCONTINUED; // 管理パスコードで認証済みの場合のみ入っている
+  populateStatusAdmin(); // 状態の変更欄（4ツール共通）
+  const active = PRODUCTS; // 取扱中＋取り寄せ候補（取り寄せ候補の参考価格も直せるように）
   fillAdminTargetSelect('admPriceTarget', active, true);
-  fillAdminTargetSelect('admDiscontinueTarget', active, false);
-  fillAdminTargetSelect('admReactivateTarget', discontinued, false);
-  fillAdminTargetSelect('admDeleteTarget', discontinued, false);
-  pendingDeleteCode = null;
-  document.getElementById('admDeleteConfirm').classList.add('hidden');
 }
 
 function showAdminMsg(text, ok) {
@@ -1921,7 +2082,7 @@ async function callAppsScript(payload) {
       return false;
     }
     if (data.error) {
-      showAdminMsg('エラーが発生しました: ' + data.error, false);
+      showAdminMsg(ADMIN_ERROR_MESSAGES[data.error] || ('エラーが発生しました: ' + data.error), false);
       return false;
     }
     const staffPasscode = localStorage.getItem(STAFF_PASSCODE_KEY) || '';
@@ -1934,6 +2095,11 @@ async function callAppsScript(payload) {
     adminBusy = false;
   }
 }
+
+const ADMIN_ERROR_MESSAGES = {
+  invalid_status: 'この操作を使うには、Apps Scriptの更新（再デプロイ）が必要です。',
+  unknown_action: 'この操作を使うには、Apps Scriptの更新（再デプロイ）が必要です。',
+};
 
 function splitCsv(text) {
   return (text || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -1997,50 +2163,6 @@ document.getElementById('admPriceButton').addEventListener('click', async () => 
     document.getElementById('admNewPrice').value = '';
     document.getElementById('admPriceTarget').value = '';
   }
-});
-
-document.getElementById('admDiscontinueButton').addEventListener('click', async () => {
-  const code = document.getElementById('admDiscontinueTarget').value;
-  if (!code) { showAdminMsg('対象商品を選択してください', false); return; }
-  const product = PRODUCTS.find((p) => p.code === code);
-  const success = await callAppsScript({ action: 'setStatus', code, status: 'discontinued' });
-  if (success) showAdminMsg((product ? '「' + escapeHtml(product.name) + '」を' : '') + '取扱終了にしました', true);
-});
-
-document.getElementById('admReactivateButton').addEventListener('click', async () => {
-  const code = document.getElementById('admReactivateTarget').value;
-  if (!code) { showAdminMsg('対象商品を選択してください', false); return; }
-  const product = ADMIN_DISCONTINUED.find((p) => p.code === code);
-  const success = await callAppsScript({ action: 'setStatus', code, status: 'active' });
-  if (success) showAdminMsg((product ? '「' + escapeHtml(product.name) + '」の' : '') + '取扱を再開しました', true);
-});
-
-document.getElementById('admDeleteTarget').addEventListener('change', () => {
-  pendingDeleteCode = null;
-  document.getElementById('admDeleteConfirm').classList.add('hidden');
-});
-
-document.getElementById('admDeleteButton').addEventListener('click', () => {
-  const code = document.getElementById('admDeleteTarget').value;
-  if (!code) { showAdminMsg('対象商品を選択してください', false); return; }
-  pendingDeleteCode = code;
-  const product = ADMIN_DISCONTINUED.find((p) => p.code === code);
-  document.getElementById('admDeleteConfirmName').textContent = product ? product.name : code;
-  document.getElementById('admDeleteConfirm').classList.remove('hidden');
-});
-
-document.getElementById('admDeleteCancelButton').addEventListener('click', () => {
-  pendingDeleteCode = null;
-  document.getElementById('admDeleteConfirm').classList.add('hidden');
-});
-
-document.getElementById('admDeleteConfirmButton').addEventListener('click', async () => {
-  const code = pendingDeleteCode;
-  if (!code) return;
-  pendingDeleteCode = null;
-  document.getElementById('admDeleteConfirm').classList.add('hidden');
-  const success = await callAppsScript({ action: 'delete', code });
-  if (success) showAdminMsg('完全に削除しました', true);
 });
 
 // ---------- 学ぶタブ ----------
