@@ -211,6 +211,12 @@
   .tscale.big { font-size: 14px; gap: 8px 10px; margin: 8px 0; }
   .tscale.big .tsTrack i { width: 22px; height: 12px; }
   .tscale.big .tsTrack.n3 i { width: 38px; }
+  /* 比較表（3列）の中：列の幅に収める。見出し→目盛り→言葉の順に縦に並べる（2026-12-05） */
+  .cmpCell .tscale { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .cmpCell .tsRow { flex-wrap: wrap; gap: 2px 6px; margin-bottom: 4px; }
+  .cmpCell .tsTrack { flex: 1 1 100%; max-width: 110px; }
+  .cmpCell .tsTrack i, .cmpCell .tsTrack.n3 i { flex: 1 1 0; width: auto; min-width: 0; }
+  .cmpCell .tsValue { white-space: normal; }
   .pcard > .reason { margin: 4px 0 0; font-size: 13px; }
   /* 価格の自由入力欄がスマホ幅からはみ出していた（既存の不具合、2026-11 修正） */
   #criteriaForm fieldset { min-width: 0; }
@@ -230,6 +236,28 @@
   .admStatusInfo { margin: 6px 0; font-size: 14px; }
   .admStatusBtns { display: flex; flex-wrap: wrap; gap: 6px; }
   .admStatusBtns button:disabled { opacity: 0.4; }
+  /* 商品の比較（4ツール共通、2026-12-05） */
+  .cmpBtn { float: right; width: auto; font-size: 12px; line-height: 1.2; padding: 4px 9px; margin: 0 0 4px 8px; border-radius: 999px; border: 1px solid #b9b0a3; background: #fff; color: #333; cursor: pointer; }
+  .cmpBtn.on { background: #333; color: #fff; border-color: #333; }
+  .cmpBar { position: fixed; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 11; display: flex; gap: 6px; }
+  .cmpBar.hidden { display: none; }
+  .cmpBar button { width: auto; padding: 10px 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }
+  .cmpBar button:disabled { opacity: 0.6; }
+  body.cmpOn { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+  #glossaryOverlay { z-index: 21; }
+  .cmpSheet { max-height: 92vh; }
+  .cmpGrid { display: grid; gap: 6px; }
+  .cmpCell { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+  .cmpHead .thumb { float: none; display: block; width: 56px; height: 80px; margin: 0 0 4px; }
+  .cmpHead b { display: block; font-size: 13px; line-height: 1.35; }
+  .cmpPrice { font-weight: bold; margin-top: 2px; }
+  .cmpPrice small { display: block; font-weight: normal; color: #666; }
+  .cmpLabel { margin: 12px 0 4px; padding-top: 6px; border-top: 1px solid #e3ddd3; font-size: 12px; font-weight: bold; color: #666; }
+  .cmpCommon { font-size: 12px; margin-bottom: 4px; }
+  .cmpCell .tag { display: inline-block; margin: 0 4px 4px 0; }
+  .tag.cmpOnly { background: #fff3d6; border-color: #e0b24a; }
+  .cmpText { font-size: 12.5px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+  .cmpCell .secondary { width: auto; font-size: 12px; padding: 4px 8px; margin: 6px 4px 0 0; }
 </style>
 <script>
 // 認証済みの端末（パスコードとデータが保存済み）では、パスコード画面を最初から隠してちらつきを防ぐ（2026-11-28）
@@ -451,6 +479,17 @@ try {
   </div>
 </div>
 
+<div id="compareOverlay" class="overlay hidden">
+  <div class="sheet cmpSheet">
+    <h2 style="margin-top:0;">比べる</h2>
+    <div id="compareContent"></div>
+    <button type="button" id="compareCloseButton" class="secondary closeBtn">閉じる</button>
+  </div>
+</div>
+<div id="compareBar" class="cmpBar hidden">
+  <button type="button" id="compareOpenButton" class="primary"></button>
+  <button type="button" id="compareClearButton" class="secondary">全部はずす</button>
+</div>
 <div id="detailOverlay" class="overlay hidden">
   <div class="sheet">
     <div id="detailContent"></div>
@@ -831,6 +870,27 @@ const LIMITED_LABELS = { once: '一回きりの限定（本数限定・コラボ
 function limitedOf(p) {
   const v = p && p.limited ? String(p.limited).trim() : '';
   return v === 'once' || v === 'series' ? v : '';
+}
+
+// ---------- 4ツール共通：商品の比較（2026-12-05） ----------
+
+// 一度に比べられる数
+const COMPARE_MAX = 3;
+
+// 比べる商品の選択を切り替える。選んでいれば外し、選んでいなければ足す。
+// 上限に達しているときは変えずに full: true を返す（元の配列は変えない）
+function toggleCompareList(list, code) {
+  if (list.includes(code)) return { list: list.filter((c) => c !== code), full: false };
+  if (list.length >= COMPARE_MAX) return { list: list.slice(), full: true };
+  return { list: list.concat([code]), full: false };
+}
+
+// タグを「どれにもあるもの」と「その品だけのもの」に分ける（並びは元の順、重複は1つに）。
+// lists は商品ごとのタグの配列。1品だけのときは共通なし
+function splitCommonTags(lists) {
+  if (lists.length < 2) return { common: [], only: lists.map((l) => l.slice()) };
+  const common = lists[0].filter((t, i, arr) => arr.indexOf(t) === i && lists.every((l) => l.includes(t)));
+  return { common, only: lists.map((l) => l.filter((t, i, arr) => arr.indexOf(t) === i && !common.includes(t))) };
 }
 
 
@@ -1667,6 +1727,16 @@ function parsePriceInput(id) {
 
 // 確証度の表示で「どの情報が未確認か」の名前（confidenceCaution が使う）
 const CONFIDENCE_FIELDS = [['nameConfidence', '商品名'], ['attributeConfidence', '産地・品種などの項目']];
+// 比較表の行（上から。味わいを先頭に）。tags はタグの行、html はそのまま出す行（escapeHtml 済みで返す）
+const COMPARE_ROWS = [
+  { label: '甘辛・ボディ', html: (p) => tasteScaleHtml(p, false) },
+  { label: '味わい', tags: (p) => p.tasteTags || [] },
+  { label: '色・タイプ', html: (p) => escapeHtml([p.color, isTrue(p.sparkling) ? 'スパークリング' : ''].filter(Boolean).join('・')) },
+  { label: '品種', tags: (p) => p.varieties || [] },
+  { label: '合う料理', tags: (p) => p.pairingTags || [] },
+  { label: '産地', html: (p) => escapeHtml(cardOriginText(p)) },
+  { label: '生産者', html: (p) => escapeHtml(p.producer || '') },
+];
 
 function currentCriteria() {
   const freeTextTags = resolvePairingText(document.getElementById('pairingFreeText').value);
@@ -1787,7 +1857,7 @@ function productCardHtml(p, opts) {
   return `
     <div class="card pcard${hasThumb(p) ? '' : ' noimg'}${extraClass ? ' ' + extraClass : ''}" data-code="${escapeHtml(p.code)}">
       ${thumbHtml(p)}
-      <div>
+      <div>${compareButtonHtml(p)}
         <h3>${isBackorder(p) ? '<span class="backorderMark">店頭になし</span>' : ''}${featuredMarkHtml(p)}${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
         <div class="pcPrice">${price}${spec ? `<small>${escapeHtml(spec)}</small>` : ''}</div>
         <div class="meta">${escapeHtml(cardOriginText(p))}</div>
@@ -1962,16 +2032,124 @@ function renderListResults() {
     ? split.onShelf.map((e) => productCardHtml(e.product)).join('')
     : (b ? '<p class="muted">店頭の商品には該当がありません。</p>' : '<p class="muted">該当する商品がありません。</p>'))
     + backorderSectionHtml(split.backorder.map((e) => productCardHtml(e.product)).join(''), b);
+  refreshCompareUi();
 }
 
 document.getElementById('listResults').addEventListener('click', (e) => {
   if (e.target.closest('.tag')) return; // タグクリックは用語集を優先
+  if (e.target.closest('[data-cmp]')) return; // 「＋比べる」は詳細を開かない
   const card = e.target.closest('.pcard');
   if (card) openDetail(card.getAttribute('data-code'));
 });
 
 document.getElementById('listSearch').addEventListener('input', renderListResults);
 document.getElementById('listSort').addEventListener('change', renderListResults);
+
+// ---------- 4ツール共通：商品の比較（最大3品）（2026-12-05） ----------
+// 比較表の行はツールごとの COMPARE_ROWS（{ label, tags(p) } はタグを「どれも」と「この品だけ」に分ける行、
+// { label, html(p) } はそのまま出す行。html は escapeHtml 済みの文字列を返すこと）
+
+let compareCodes = []; // 選んだ順の商品コード。保存しない（アプリを閉じると消える＝次のお客様に残さない）
+
+function compareProducts() {
+  return compareCodes.map((c) => PRODUCTS.find((p) => p.code === c)).filter(Boolean);
+}
+
+function compareButtonHtml(p) {
+  const on = compareCodes.includes(p.code);
+  return '<button type="button" class="cmpBtn' + (on ? ' on' : '') + '" data-cmp="' + escapeHtml(p.code) + '" aria-pressed="' + on + '">'
+    + (on ? '✓比べる中' : '＋比べる') + '</button>';
+}
+
+// 画面に出ている「＋比べる」ボタンと右下のバーを、今の選択に合わせる
+function refreshCompareUi() {
+  // 終売・削除で一覧から消えた品は選択からも外す（見えない枠が残って4品目扱いになるのを防ぐ）
+  compareCodes = compareCodes.filter((c) => PRODUCTS.some((p) => p.code === c && !isDiscontinued(p)));
+  document.querySelectorAll('[data-cmp]').forEach((btn) => {
+    const on = compareCodes.includes(btn.getAttribute('data-cmp'));
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.textContent = on ? '✓比べる中' : '＋比べる';
+  });
+  const n = compareProducts().length;
+  document.getElementById('compareBar').classList.toggle('hidden', n === 0);
+  document.body.classList.toggle('cmpOn', n > 0); // バーで最後のカードが隠れないよう下に余白
+  const open = document.getElementById('compareOpenButton');
+  open.textContent = n >= 2 ? '比べる（' + n + '品）' : 'もう1品選んでください';
+  open.disabled = n < 2;
+}
+
+function compareCellHtml(inner) {
+  return '<div class="cmpCell">' + (inner || '<span class="muted">—</span>') + '</div>';
+}
+
+function renderCompare() {
+  const items = compareProducts();
+  const el = document.getElementById('compareContent');
+  if (items.length < 2) { el.innerHTML = '<p class="muted">比べる商品を2品以上選んでください。</p>'; return; }
+  const grid = (cells) => '<div class="cmpGrid" style="grid-template-columns: repeat(' + items.length + ', minmax(0, 1fr));">' + cells.join('') + '</div>';
+  let html = grid(items.map((p) => '<div class="cmpCell cmpHead">' + thumbHtml(p)
+    + (isBackorder(p) ? '<span class="backorderMark">店頭になし</span>' : '')
+    + '<b>' + escapeHtml(p.name) + '</b>'
+    + '<div class="cmpPrice">' + escapeHtml(priceText(p)) + (cardSpecText(p) ? '<small>' + escapeHtml(cardSpecText(p)) + '</small>' : '') + '</div></div>'));
+  COMPARE_ROWS.forEach((row) => {
+    if (row.tags) {
+      const lists = items.map((p) => row.tags(p) || []);
+      if (lists.every((l) => !l.length)) return;
+      const s = splitCommonTags(lists);
+      html += '<div class="cmpLabel">' + escapeHtml(row.label) + '</div>'
+        + (s.common.length ? '<div class="cmpCommon">どれも：' + s.common.map((t) => glossaryTagHtml(t)).join('') + '</div>' : '')
+        + grid(s.only.map((l) => compareCellHtml(l.map((t) => glossaryTagHtml(t, 'cmpOnly')).join(''))));
+    } else {
+      const vals = items.map((p) => row.html(p) || '');
+      if (vals.every((v) => !v)) return;
+      html += '<div class="cmpLabel">' + escapeHtml(row.label) + '</div>' + grid(vals.map(compareCellHtml));
+    }
+  });
+  html += '<div class="cmpLabel">説明</div>' + grid(items.map((p) => '<div class="cmpCell">'
+    + '<div class="cmpText">' + escapeHtml(cardHighlightText(p)) + '</div>'
+    + '<button type="button" class="secondary cmpDetailBtn" data-code="' + escapeHtml(p.code) + '">詳しく</button>'
+    + '<button type="button" class="secondary cmpRemoveBtn" data-code="' + escapeHtml(p.code) + '">外す</button></div>'));
+  el.innerHTML = html;
+}
+
+// 「＋比べる」（カード・詳細画面のどこにあっても）
+document.body.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-cmp]');
+  if (!btn) return;
+  e.preventDefault();
+  const r = toggleCompareList(compareCodes, btn.getAttribute('data-cmp'));
+  if (r.full) { alert('比べられるのは' + COMPARE_MAX + '品までです。どれかを外してください。'); return; }
+  compareCodes = r.list;
+  refreshCompareUi();
+  if (!document.getElementById('compareOverlay').classList.contains('hidden')) renderCompare();
+});
+
+document.getElementById('compareOpenButton').addEventListener('click', () => {
+  renderCompare();
+  document.getElementById('compareOverlay').classList.remove('hidden');
+});
+
+document.getElementById('compareClearButton').addEventListener('click', () => {
+  compareCodes = [];
+  refreshCompareUi();
+});
+
+document.getElementById('compareCloseButton').addEventListener('click', () => {
+  document.getElementById('compareOverlay').classList.add('hidden');
+});
+
+document.getElementById('compareContent').addEventListener('click', (e) => {
+  const detail = e.target.closest('.cmpDetailBtn');
+  if (detail) { openDetail(detail.getAttribute('data-code')); return; }
+  const remove = e.target.closest('.cmpRemoveBtn');
+  if (remove) {
+    compareCodes = toggleCompareList(compareCodes, remove.getAttribute('data-code')).list;
+    refreshCompareUi();
+    if (compareProducts().length < 2) document.getElementById('compareOverlay').classList.add('hidden');
+    else renderCompare();
+  }
+});
 
 // ---------- 詳細オーバーレイ ----------
 
@@ -1983,6 +2161,7 @@ function openDetail(code) {
   document.getElementById('detailContent').innerHTML = `
     ${thumbHtml(p)}
     <h2>${featuredMarkHtml(p)}${swatchesHtml(p)}${escapeHtml(p.name)}</h2>
+    <div style="overflow:hidden;">${compareButtonHtml(p)}</div>
     <div class="muted">${escapeHtml(p.producer) || ''}</div>
     ${metaLineHtml(p)}
     ${isTrue(p.vegan) ? `<div>${veganTagHtml(p)}<span class="muted">根拠: ${escapeHtml(p.veganSource) || '未記入'}</span></div>` : ''}
