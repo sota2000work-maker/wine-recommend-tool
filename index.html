@@ -376,6 +376,7 @@ try {
         <fieldset>
           <legend>産地・品種</legend>
           <div><b>国</b><div id="countryFields"></div></div>
+          <label><input type="checkbox" id="shizuokaOnly" data-chip="静岡のワインだけ">静岡のワインだけ表示</label>
           <div id="regionField"><b>地方</b><div id="regionFields"></div></div>
           <div><b>品種</b><div id="varietyFields"></div></div>
         </fieldset>
@@ -797,6 +798,17 @@ function isTrue(v) {
   return v === true || String(v).toLowerCase() === 'true';
 }
 
+// 静岡のワイン（2026-12-06 第2弾）＝静岡のワイナリーが造ったもの。
+// region が「静岡」で始まるか、producer に静岡のワイナリー名が入っていれば静岡。
+// region にブドウの産地（他県）が入る商品（例：中伊豆ワイナリー 巨峰ロゼ＝山梨県産巨峰）のために、ワイナリー名でも判定する。
+// 新しい静岡のワイナリーの商品で region が他県になるときだけ、ここに名前を足す。
+const SHIZUOKA_WINERIES = ['中伊豆ワイナリー'];
+function isShizuokaWine(product) {
+  if (!product) return false;
+  if (/^静岡/.test(product.region || '')) return true;
+  return SHIZUOKA_WINERIES.some((w) => String(product.producer || '').includes(w));
+}
+
 // 「〜のみ」のチェックは点数ではなく絞り込み。該当しない商品は結果に出さない（2026-11 変更。
 // 以前の「スパークリングのみ表示」は加点方式で、スパークリング以外も下位に出ていた）
 // オーガニック認証のみ（2026-11-27 追加）も同じく絞り込み
@@ -804,6 +816,7 @@ function passesFilters(product, criteria) {
   if (criteria.sparklingOnly && !isTrue(product.sparkling)) return false;
   if (criteria.veganOnly && !isTrue(product.vegan)) return false;
   if (criteria.organicOnly && !isTrue(product.organic)) return false;
+  if (criteria.shizuokaOnly && !isShizuokaWine(product)) return false;
   return true;
 }
 
@@ -1956,6 +1969,7 @@ function currentCriteria() {
     sparklingOnly: document.getElementById('sparklingOnly').checked,
     veganOnly: document.getElementById('veganOnly').checked,
     organicOnly: document.getElementById('organicOnly').checked,
+    shizuokaOnly: document.getElementById('shizuokaOnly').checked,
     countries: getCheckedValues('country'),
     regions: getCheckedValues('region'),
     varieties: getCheckedValues('variety'),
@@ -1969,7 +1983,7 @@ function currentCriteria() {
 // ワインの scoring.js には hasAnyCriteria がないので、画面側で判定する
 function hasAnyCriteria(c) {
   return !!(c.freeText || c.priceBandIds.length || c.priceMin !== null || c.priceMax !== null
-    || c.colors.length || c.sparklingOnly || c.veganOnly || c.organicOnly || c.countries.length || c.regions.length
+    || c.colors.length || c.sparklingOnly || c.veganOnly || c.organicOnly || c.shizuokaOnly || c.countries.length || c.regions.length
     || c.varieties.length || c.sweetness.length || c.body.length || c.tasteTags.length || c.pairingTags.length);
 }
 
