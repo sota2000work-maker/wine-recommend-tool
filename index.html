@@ -95,7 +95,6 @@
   .tag.vegan { background: #e6f2e1; border-color: #9cc48a; color: #2f5a1f; font-weight: 600; }
   .tag.organic { background: #f3efdc; border-color: #c9b66b; color: #5a4a12; font-weight: 600; }
   .muted { color: var(--ink-soft); font-size: 13px; }
-  .syncBar { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--ink-soft); margin-bottom: 6px; }
   #regionField { display: none; }
   .overlay { position: fixed; inset: 0; background: rgba(43,36,32,0.45); display: flex; align-items: flex-end; z-index: 20; backdrop-filter: blur(1px); }
   .hidden { display: none; }
@@ -152,30 +151,11 @@
   .dock.hidden { display: none; }
   #tab-recommend { padding-bottom: 72px; }
   .dock button { max-width: 876px; display: block; margin: 0 auto; }
-  .pcard { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px 12px; border-left-width: 1px; border-left-color: var(--border); }
-  .pcard.noimg { grid-template-columns: minmax(0, 1fr); }
-  .pcard .thumb { float: none; width: 76px; height: 110px; margin: 0; }
-  .pcard > *:not(.thumb):not(:nth-child(2)) { grid-column: 1 / -1; }
-  .pcard.noimg > * { grid-column: 1 / -1; }
-  .pcard h3 { margin: 0; font-size: 16px; line-height: 1.35; display: block; }
-  .pcPrice { font-size: 22px; font-weight: 800; color: var(--accent-dark); font-variant-numeric: tabular-nums; line-height: 1.25; margin-top: 2px; }
-  .pcPrice small { font-size: 12px; font-weight: 600; color: var(--ink-soft); margin-left: 4px; }
-  .pcard .meta { font-size: 12px; }
   .match { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent-dark); background: var(--accent-soft); border-radius: 6px; padding: 1px 7px; margin: 3px 0 1px; }
   .match.full { color: #1e5a2e; background: #e1f1e4; }
-  .pcTags { margin-top: 4px; }
-  .pcTags .tag { font-size: 11px; padding: 2px 8px; margin: 2px 3px 2px 0; }
   .pcTags .tag.sv { background: #eef2f6; border-color: #d5dee8; color: #2c4a63; }
-  .pcard > .highlight { margin: 4px 0 0; font-size: 13.5px; }
-  .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
-  /* 下の余白に4行目がのぞかないよう、余白は透明な枠線で作る（背景は枠線の下にも塗られる） */
-  .highlight.clamp { padding-bottom: 0; border-bottom: 8px solid transparent; }
-  .clampHint { font-size: 11px; color: var(--ink-soft); text-align: right; cursor: pointer; margin-top: -2px; }
-  .pcard > .code { font-size: 10px; margin-top: 2px; }
-  .pcard > .caution { font-size: 11px; padding: 4px 8px; margin-top: 0; }
   .cautionSoft { color: var(--ink-soft); font-size: 11px; margin-top: 4px; }
   #updateBanner { position: fixed; left: 50%; transform: translateX(-50%); top: calc(8px + env(safe-area-inset-top, 0px)); z-index: 60; width: auto; margin: 0; padding: 10px 16px; border: none; border-radius: 999px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,0.25); white-space: nowrap; }
-  .pcard > .cautionSoft { margin-top: 0; }
   /* 店のおすすめ・スタッフメモ・確認日（4ツール共通、2026-11-29） */
   .featuredMark { display: inline-block; font-family: -apple-system, "Hiragino Kaku Gothic ProN", sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0; color: #fff; background: var(--accent); border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
   .staffNote { margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); border: 1px dashed var(--border); border-radius: 6px; padding: 5px 8px; }
@@ -217,7 +197,6 @@
   .cmpCell .tsTrack { flex: 1 1 100%; max-width: 110px; }
   .cmpCell .tsTrack i, .cmpCell .tsTrack.n3 i { flex: 1 1 0; width: auto; min-width: 0; }
   .cmpCell .tsValue { white-space: normal; }
-  .pcard > .reason { margin: 4px 0 0; font-size: 13px; }
   /* 価格の自由入力欄がスマホ幅からはみ出していた（既存の不具合、2026-11 修正） */
   #criteriaForm fieldset { min-width: 0; }
   #priceMinInput, #priceMaxInput { min-width: 0; }
@@ -258,6 +237,63 @@
   .tag.cmpOnly { background: #fff3d6; border-color: #e0b24a; }
   .cmpText { font-size: 12.5px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
   .cmpCell .secondary { width: auto; font-size: 12px; padding: 4px 8px; margin: 6px 4px 0 0; }
+  /* 画面の上・条件画面（4ツール共通、2026-12-06） */
+  .appHead { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
+  .appHead h1 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 18px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .appHeadSync { flex: 0 0 auto; font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
+  .appMenuWrap { position: relative; flex: 0 0 auto; }
+  .appMenuBtn { width: 44px; height: 44px; margin: 0; padding: 0; font-size: 22px; line-height: 1; border: 1px solid var(--border); border-radius: 999px; background: var(--paper); color: var(--ink); }
+  .appMenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 170px; padding: 4px; background: var(--paper); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,0.15); }
+  .appMenu.hidden { display: none; }
+  .appMenu button { display: block; width: 100%; margin: 0; padding: 12px 14px; font-size: 15px; text-align: left; border: none; border-radius: 8px; background: none; color: var(--ink); }
+  .appMenu button:active { background: var(--cream); }
+  #criteriaForm label:has(> input[type="checkbox"]) { min-height: 44px; }
+  .moreCriteria { margin: 0 0 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper); }
+  .moreCriteria > summary { list-style: none; cursor: pointer; min-height: 44px; padding: 12px 14px; font-weight: 600; color: var(--accent); }
+  .moreCriteria > summary::-webkit-details-marker { display: none; }
+  .moreCriteria > summary::before { content: '▼ '; }
+  .moreCriteria[open] > summary::before { content: '▲ '; }
+  .moreCriteria > .moreBody { padding: 0 8px 2px; }
+  .critChips { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .critChips:empty { display: none; }
+  .critLabel { font-size: 13px; color: var(--ink-soft); }
+  .critChip, .critClear { width: auto; margin: 0; min-height: 44px; padding: 6px 12px; font-size: 13px; border-radius: 999px; }
+  .critChip { border: 1px solid var(--accent); background: var(--paper); color: var(--accent); }
+  .critClear { border: 1px solid var(--border); background: var(--cream); color: var(--ink); }
+  /* 画面の上・条件画面ここまで */
+  /* 結果カード・似た味わい（4ツール共通、2026-12-06） */
+  /* カードは「ひと目版」：左に写真、右上に価格。説明文・コード・未確認の注意は詳細画面だけ */
+  .pcard { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; grid-template-rows: auto auto auto auto 1fr;
+    grid-template-areas: "img name price" "img meta meta" "img scale scale" "img tags cmp" "img reason reason";
+    gap: 3px 10px; padding: 10px 12px; margin-bottom: 8px; border-left-width: 1px; border-left-color: var(--border); cursor: pointer; }
+  .pcard.noimg { grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name price" "meta meta" "scale scale" "tags cmp" "reason reason"; }
+  .pcard > .thumb { grid-area: img; float: none; width: 64px; height: 86px; margin: 0; }
+  .pcard > .pcName { grid-area: name; margin: 0; font-size: 16px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pcPrice { font-size: 20px; font-weight: 800; color: var(--accent-dark); font-variant-numeric: tabular-nums; line-height: 1.25; white-space: nowrap; }
+  .pcard > .pcPrice { grid-area: price; text-align: right; }
+  .pcard > .pcMeta { grid-area: meta; display: flex; gap: 8px; min-width: 0; font-size: 13px; color: var(--ink-soft); }
+  .pcOrigin { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pcSpec { flex: 0 0 auto; white-space: nowrap; }
+  .pcard > .tscale { grid-area: scale; margin: 2px 0 0; }
+  .pcard > .pcTags { grid-area: tags; min-width: 0; margin: 1px 0 0; }
+  .pcTags .tag { font-size: 13px; padding: 2px 8px; margin: 2px 4px 2px 0; }
+  .pcTags .tag.tagMore { background: transparent; border-style: dashed; color: var(--ink-soft); }
+  .pcard .match { font-size: 12px; margin: 2px 6px 2px 0; }
+  .pcard > .cmpBtn { grid-area: cmp; align-self: end; float: none; margin: 0; }
+  .pcard > .pcReason { grid-area: reason; margin: 2px 0 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 詳細画面の「似た味わい」 */
+  .simHead { font-size: 16px; margin: 16px 0 6px; }
+  .simList { display: grid; gap: 6px; }
+  .simItem { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 8px 10px; text-align: left; font-size: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper); color: var(--ink); }
+  .simItem:not(:has(.thumb)) { grid-template-columns: minmax(0, 1fr) auto; }
+  .simItem .thumb { float: none; width: 40px; height: 54px; margin: 0; }
+  .simBody { min-width: 0; display: grid; gap: 1px; }
+  .simBody b { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .simTier { font-size: 12px; font-weight: 700; color: var(--accent-dark); }
+  .simNote { font-size: 13px; color: var(--ink-soft); }
+  .simPrice { font-weight: 700; color: var(--accent-dark); white-space: nowrap; }
+  /* 結果カード・似た味わいここまで */
 </style>
 <script>
 // 認証済みの端末（パスコードとデータが保存済み）では、パスコード画面を最初から隠してちらつきを防ぐ（2026-11-28）
@@ -282,12 +318,17 @@ try {
 
 <div id="appRoot" style="display:none;">
 
-<h1>ワインおすすめ提示ツール</h1>
-<div class="syncBar">
-  <span id="syncStatus">同期状況を確認中...</span>
-  <button type="button" id="syncButton" class="secondary" style="padding:4px 10px;font-size:12px;">今すぐ同期</button>
-  <button type="button" id="logoutButton" class="secondary" style="padding:4px 10px;font-size:12px;">ログアウト</button>
-</div>
+<header class="appHead">
+  <h1>ワインおすすめ</h1>
+  <span id="syncStatus" class="appHeadSync">同期状況を確認中...</span>
+  <div class="appMenuWrap">
+    <button type="button" id="appMenuButton" class="appMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="メニュー">⋯</button>
+    <div id="appMenu" class="appMenu hidden" role="menu">
+      <button type="button" id="syncButton" role="menuitem">今すぐ同期</button>
+      <button type="button" id="logoutButton" role="menuitem">ログアウト</button>
+    </div>
+  </div>
+</header>
 
 <div class="tabBar">
   <button type="button" class="tabBtn active" data-tab="recommend">レコメンド</button>
@@ -304,6 +345,11 @@ try {
     </fieldset>
 
     <fieldset>
+      <legend>色</legend>
+      <div id="colorFields"></div>
+    </fieldset>
+
+    <fieldset>
       <legend>料理ペアリング（カテゴリ）</legend>
       <div id="pairingFields"></div>
       <label style="display:block;">自由入力（例：ローストビーフ、刺身 など）
@@ -313,44 +359,53 @@ try {
     </fieldset>
 
     <fieldset>
-      <legend>味わい</legend>
-      <div><b>甘辛度</b> <span class="tag glossary" data-term="甘辛度" style="padding:1px 6px;">ⓘ</span><div id="sweetnessFields"></div></div>
-      <div><b>ボディ</b> <span class="tag glossary" data-term="ボディ" style="padding:1px 6px;">ⓘ</span><div id="bodyFields"></div></div>
-      <div><b>テイスト</b> <span class="muted">（ⓘ をタップすると説明が見られます）</span><div id="tasteTagFields"></div></div>
-    </fieldset>
-
-    <fieldset>
-      <legend>色</legend>
-      <div id="colorFields"></div>
-      <label style="display:block;margin-top:8px;"><input type="checkbox" id="sparklingOnly">スパークリングのみ表示</label>
-      <label style="display:block;margin-top:4px;"><input type="checkbox" id="veganOnly">ヴィーガン認証のみ表示</label>
-      <label style="display:block;margin-top:4px;"><input type="checkbox" id="organicOnly">オーガニック認証のみ表示</label>
-    </fieldset>
-
-    <fieldset>
-      <legend>産地・品種</legend>
-      <div><b>国</b><div id="countryFields"></div></div>
-      <div id="regionField"><b>地方</b><div id="regionFields"></div></div>
-      <div><b>品種</b><div id="varietyFields"></div></div>
-    </fieldset>
-
-    <fieldset>
       <legend>価格帯</legend>
       <div id="priceFields"></div>
-      <label style="display:block;margin-top:8px;">自由入力（入力時はチェックボックスより優先されます）
-        <div style="display:flex;align-items:center;gap:6px;">
-          <input type="number" id="priceMinInput" placeholder="下限" style="width:auto;flex:1;" min="0">
-          <span>円 〜</span>
-          <input type="number" id="priceMaxInput" placeholder="上限" style="width:auto;flex:1;" min="0">
-          <span>円</span>
-        </div>
-      </label>
     </fieldset>
+
+    <details id="moreCriteria" class="moreCriteria">
+      <summary>さらに絞る<span id="moreCriteriaCount"></span></summary>
+      <div class="moreBody">
+        <fieldset>
+          <legend>味わい</legend>
+          <div><b>甘辛度</b> <span class="tag glossary" data-term="甘辛度" style="padding:1px 6px;">ⓘ</span><div id="sweetnessFields"></div></div>
+          <div><b>ボディ</b> <span class="tag glossary" data-term="ボディ" style="padding:1px 6px;">ⓘ</span><div id="bodyFields"></div></div>
+          <div><b>テイスト</b> <span class="muted">（ⓘ をタップすると説明が見られます）</span><div id="tasteTagFields"></div></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>産地・品種</legend>
+          <div><b>国</b><div id="countryFields"></div></div>
+          <div id="regionField"><b>地方</b><div id="regionFields"></div></div>
+          <div><b>品種</b><div id="varietyFields"></div></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>スパークリング・認証</legend>
+          <label><input type="checkbox" id="sparklingOnly" data-chip="スパークリングのみ">スパークリングのみ表示</label>
+          <label><input type="checkbox" id="veganOnly" data-chip="ヴィーガン認証のみ">ヴィーガン認証のみ表示</label>
+          <label><input type="checkbox" id="organicOnly" data-chip="オーガニック認証のみ">オーガニック認証のみ表示</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>価格の自由入力</legend>
+          <label style="display:block;">入力すると、上の価格帯ボタンより優先されます
+            <div style="display:flex;align-items:center;gap:6px;">
+              <input type="number" id="priceMinInput" placeholder="下限" style="width:auto;flex:1;" min="0">
+              <span>円 〜</span>
+              <input type="number" id="priceMaxInput" placeholder="上限" style="width:auto;flex:1;" min="0">
+              <span>円</span>
+            </div>
+          </label>
+        </fieldset>
+      </div>
+    </details>
 
     <button type="button" id="clearCriteriaButton" class="secondary" style="width:100%;margin-top:0;">条件をクリア</button>
   </form>
 
   <div id="resultsBar" class="resultsBar hidden">
+    <div id="criteriaChips" class="critChips"></div>
     <div id="resultsCount" class="resultsCount"></div>
     <label class="sortLabel">並べ替え
       <select id="resultsSort">
@@ -372,7 +427,7 @@ try {
       <span id="listCount"></span>
       <label class="sortLabel">並べ替え
         <select id="listSort">
-          <option value="score">登録順</option>
+          <option value="group">種類別</option>
           <option value="priceAsc">価格の安い順</option>
           <option value="priceDesc">価格の高い順</option>
         </select>
@@ -763,6 +818,7 @@ function rankProducts(products, criteria, topN) {
 // mode: 'score'（そのまま＝一致度順）/ 'priceAsc'（安い順）/ 'priceDesc'（高い順）。
 // 価格不明の商品は常に最後。同じ価格なら一致度の高い順、それも同じなら元の順番を保つ。
 function sortEntries(entries, mode) {
+  if (mode === 'group') return sortByGroup(entries); // 一覧の「種類別」（2026-12-06）
   if (mode !== 'priceAsc' && mode !== 'priceDesc') return entries.slice();
   const dir = mode === 'priceAsc' ? 1 : -1;
   const hasPrice = (e) => e.product.price !== null && e.product.price !== undefined;
@@ -891,6 +947,157 @@ function splitCommonTags(lists) {
   if (lists.length < 2) return { common: [], only: lists.map((l) => l.slice()) };
   const common = lists[0].filter((t, i, arr) => arr.indexOf(t) === i && lists.every((l) => l.includes(t)));
   return { common, only: lists.map((l) => l.filter((t, i, arr) => arr.indexOf(t) === i && !common.includes(t))) };
+}
+
+// ---------- 4ツール共通：画面の整理と似た味わい（2026-12-06） ----------
+// このブロックは4ツールで一字一句同じ（共通\review_20261206\phase1\check_common.js で確かめる）。
+// ツールごとに違う部分（listGroupIndex・similarityScore・similarityNote）は、このブロックの下に置く。
+
+// カードに出すタグの数
+const CARD_TAG_MAX = 3;
+
+// カードに出すタグを選ぶ。items は { text, cls } の配列。選んだ条件（selected）に合うタグを先頭に、
+// 残りは元の順。max を超えた分は数（more）だけ返す
+function pickCardTags(items, selected, max) {
+  const sel = selected || [];
+  const all = items.filter((t) => sel.includes(t.text)).concat(items.filter((t) => !sel.includes(t.text)));
+  return { shown: all.slice(0, max), more: Math.max(0, all.length - max) };
+}
+
+// 価格の自由入力を「選択中」に出すときの文字（1,000円〜3,000円／1,000円〜／〜3,000円）
+function priceRangeChipText(min, max) {
+  const has = (n) => n !== null && n !== undefined && n !== '' && Number.isFinite(Number(n));
+  const yen = (n) => Number(n).toLocaleString() + '円';
+  if (has(min) && has(max)) return yen(min) + '〜' + yen(max);
+  if (has(min)) return yen(min) + '〜';
+  if (has(max)) return '〜' + yen(max);
+  return '';
+}
+
+// 一覧の「種類別」：listGroupIndex（ツールごと）の小さい順。同じ種類の中は安い順（価格不明は種類の中で最後）、
+// それも同じなら元の順
+function sortByGroup(entries) {
+  const hasPrice = (p) => p.price !== null && p.price !== undefined;
+  return entries
+    .map((e, i) => ({ e, i, g: listGroupIndex(e.product) }))
+    .sort((a, b) => {
+      if (a.g !== b.g) return a.g - b.g;
+      const pa = hasPrice(a.e.product), pb = hasPrice(b.e.product);
+      if (pa !== pb) return pa ? -1 : 1;
+      if (pa && a.e.product.price !== b.e.product.price) return a.e.product.price - b.e.product.price;
+      return a.i - b.i;
+    })
+    .map((x) => x.e);
+}
+
+// 似た味わい：価格の段の順と見出し
+const SIMILAR_TIER_ORDER = ['up', 'same', 'down'];
+const SIMILAR_TIER_LABELS = { up: '少し上', same: '同じくらい', down: 'お手頃' };
+
+// 容量の表記（720ml・1.8L・（１８００ｍｌ）など）と空白を除いた名前。同じ商品の容量違いを見分ける
+function nameWithoutVolume(name) {
+  return String(name || '').normalize('NFKC').toLowerCase()
+    .replace(/[(（]?\d+(?:\.\d+)?\s*(?:ml|l)[)）]?/g, '')
+    .replace(/\s+/g, '');
+}
+
+// 元の商品の価格から見た段。'up'＝1.1倍より高く2倍まで／'same'＝0.9〜1.1倍／'down'＝0.8倍以下／どれでもなければ null
+function priceTierOf(basePrice, price) {
+  if (!(basePrice > 0) || typeof price !== 'number' || !Number.isFinite(price)) return null;
+  const r = price / basePrice;
+  if (r >= 0.9 && r <= 1.1) return 'same';
+  if (r > 1.1 && r <= 2) return 'up';
+  if (r <= 0.8) return 'down';
+  return null;
+}
+
+// 2つのタグの配列の両方にあるもの（a の順、重複は1つ）
+function sharedTags(a, b) {
+  const bb = b || [];
+  return (a || []).filter((t, i, arr) => arr.indexOf(t) === i && bb.includes(t));
+}
+
+// 似た商品を最大3品選ぶ。scoreFn(base, p) は 0 以上の点数（0＝共通点なし＝出さない）。
+// 出さないもの：元の商品・取扱中以外（取り寄せ候補・終売）・同じ商品の容量違い・価格のない商品（元の商品に価格があるとき）。
+// 元の商品に価格があれば、少し上・同じくらい・お手頃の各段で一番似ているものを1品ずつ。段に候補がなければ
+// ほかの段の次に似ているもので埋める（tier はその商品の実際の段）。元の商品に価格がなければ似ている順に3品（tier は null）。
+// 並びは 少し上 → 同じくらい → お手頃（同じ段の中は似ている順）
+function pickSimilar(base, products, scoreFn) {
+  const baseName = nameWithoutVolume(base.name);
+  const cands = products
+    .map((p, i) => ({ product: p, i, score: 0, tier: null }))
+    .filter((c) => c.product.code !== base.code && statusOf(c.product) === 'active' && nameWithoutVolume(c.product.name) !== baseName)
+    .map((c) => ({ ...c, score: scoreFn(base, c.product) }))
+    .filter((c) => c.score > 0)
+    .sort((a, b) => b.score - a.score || a.i - b.i);
+  const out = (list) => list.map((c) => ({ product: c.product, score: c.score, tier: c.tier }));
+  if (!(base.price > 0)) return out(cands.slice(0, 3));
+  const tiered = cands.map((c) => ({ ...c, tier: priceTierOf(base.price, c.product.price) })).filter((c) => c.tier);
+  const picked = [];
+  SIMILAR_TIER_ORDER.forEach((t) => { const c = tiered.find((x) => x.tier === t); if (c) picked.push(c); });
+  tiered.forEach((c) => { if (picked.length < 3 && !picked.includes(c)) picked.push(c); });
+  picked.sort((a, b) => SIMILAR_TIER_ORDER.indexOf(a.tier) - SIMILAR_TIER_ORDER.indexOf(b.tier) || b.score - a.score || a.i - b.i);
+  return out(picked);
+}
+// ---------- 4ツール共通ここまで（2026-12-06） ----------
+
+// ---------- ワインだけ：一覧の種類別・似た味わい・料理の理由（2026-12-06） ----------
+
+// 一覧の「種類別」の順番：赤 → 白 → ロゼ → 泡（色を問わず最後にまとめる）→ 色の登録がないもの
+function listGroupIndex(p) {
+  if (isTrue(p.sparkling)) return COLORS.length;
+  const i = COLORS.indexOf(p.color);
+  return i >= 0 ? i : COLORS.length + 1;
+}
+
+// 甘辛・ボディの値（幅があれば両端）の真ん中の位置。値がなければ null
+function scaleMid(values, levels) {
+  const idx = (values || []).map((v) => levels.indexOf(v)).filter((i) => i >= 0);
+  return idx.length ? (Math.min(...idx) + Math.max(...idx)) / 2 : null;
+}
+
+// 甘辛・ボディの言葉（カードの目盛りと同じ書き方：辛口／軽め〜ミディアム）。値がなければ ''
+function scaleText(values, levels) {
+  const idx = (values || []).map((v) => levels.indexOf(v)).filter((i) => i >= 0);
+  if (!idx.length) return '';
+  const lo = Math.min(...idx), hi = Math.max(...idx);
+  return lo === hi ? levels[lo] : levels[lo] + '〜' + levels[hi];
+}
+
+// ノンアルコールの判定（名前か説明文に「ノンアルコール」）。似た味わいでお酒と混ぜないために使う（2026-12-06）
+function isNonAlcohol(p) {
+  return /ノンアルコール/.test(String((p && p.name) || '') + String((p && p.trivia) || ''));
+}
+
+// 似ているかの点数。色と泡が同じものだけ（違えば0）。甘辛が近いほど（同じ3・差1以内2・差2以内1）、
+// ボディが近いほど（同じ3・差1以内1）、味タグが1つ重なるごとに2。合計0なら出さない
+function similarityScore(a, b) {
+  if ((a.color || '') !== (b.color || '') || isTrue(a.sparkling) !== isTrue(b.sparkling)) return 0;
+  if (isNonAlcohol(a) !== isNonAlcohol(b)) return 0;
+  let s = 0;
+  const sa = scaleMid(a.sweetness, SWEETNESS_LEVELS), sb = scaleMid(b.sweetness, SWEETNESS_LEVELS);
+  if (sa !== null && sb !== null) { const d = Math.abs(sa - sb); s += d === 0 ? 3 : d <= 1 ? 2 : d <= 2 ? 1 : 0; }
+  const ba = scaleMid(a.body, BODY_LEVELS), bb = scaleMid(b.body, BODY_LEVELS);
+  if (ba !== null && bb !== null) { const d = Math.abs(ba - bb); s += d === 0 ? 3 : d <= 1 ? 1 : 0; }
+  return s + 2 * sharedTags(a.tasteTags, b.tasteTags).length;
+}
+
+// 共通点の文（例：同じ辛口、重め、しっかりタンニン）。甘辛・ボディは言葉が同じときだけ、味タグは最初の1つ
+function similarityNote(a, b) {
+  const parts = [];
+  const st = scaleText(a.sweetness, SWEETNESS_LEVELS);
+  if (st && st === scaleText(b.sweetness, SWEETNESS_LEVELS)) parts.push(st);
+  const bt = scaleText(a.body, BODY_LEVELS);
+  if (bt && bt === scaleText(b.body, BODY_LEVELS)) parts.push(bt);
+  const tags = sharedTags(a.tasteTags, b.tasteTags);
+  if (tags.length) parts.push(tags[0]);
+  return parts.length ? '同じ' + parts.join('、') : '';
+}
+
+// 料理の理由（本物の理由文だけ。複数なら「／」でつなぐ。なければ ''＝決まり文句は作らない）
+function pairingReasonText(product, tags) {
+  const reasons = product && product.pairingReasons ? product.pairingReasons : {};
+  return (tags || []).map((t) => reasons[t]).filter(Boolean).join('／');
 }
 
 
@@ -1694,15 +1901,10 @@ function organicTagHtml(p) {
   return isTrue(p.organic) ? '<span class="tag organic">オーガニック認証</span>' : '';
 }
 
+// 料理の理由：本物の理由文（pairingReasons）があるときだけ1行で出す。決まり文句は出さない（2026-12-06）
 function buildReasonText(product, matchedPairingTags) {
-  if (!matchedPairingTags || matchedPairingTags.length === 0) return '';
-  const reasons = matchedPairingTags
-    .map((tag) => (product.pairingReasons || {})[tag])
-    .filter(Boolean);
-  if (reasons.length === 0) {
-    return `<div class="reason">選択された料理（${escapeHtml(matchedPairingTags.join('、'))}）との相性が良いタイプです</div>`;
-  }
-  return `<div class="reason">${reasons.map(escapeHtml).join('<br>')}</div>`;
+  const text = pairingReasonText(product, matchedPairingTags);
+  return text ? `<div class="reason pcReason">${escapeHtml(text)}</div>` : '';
 }
 
 // 画像はアプリと同じ場所の img/ に置いたファイルを使う（外部サイトには接続しない）。
@@ -1804,13 +2006,14 @@ function tasteScaleHtml(p, big) {
   return html ? `<div class="tscale${big ? ' big' : ''}">${html}</div>` : '';
 }
 
-function cardTagsHtml(p) {
-  const tag = (t, cls) => `<span class="tag${cls ? ' ' + cls : ''}">${escapeHtml(t)}</span>`;
-  return tasteScaleHtml(p, false)
-    + veganTagHtml(p)
-    + organicTagHtml(p)
-    + (p.tasteTags || []).map((t) => glossaryTagHtml(t)).join('')
-    + (p.pairingTags || []).map((t) => tag(t, 'sv')).join('');
+// カードの目盛り（ワインだけ）
+function cardScaleHtml(p) { return tasteScaleHtml(p, false); }
+// いつも出す印（タグの数に数えない）
+function cardMarksHtml(p) { return veganTagHtml(p) + organicTagHtml(p); }
+// カードのタグの候補（この順。選んだ条件に合うものが先頭に来て、3つまで出る＝pickCardTags）
+function cardTagItems(p) {
+  return (p.tasteTags || []).map((t) => ({ text: t, cls: '' }))
+    .concat((p.pairingTags || []).map((t) => ({ text: t, cls: 'sv' })));
 }
 
 function cardHighlightText(p) { return p.trivia || ''; }
@@ -1844,56 +2047,43 @@ function statusNoteHtml(p) {
   return '';
 }
 
-// ツールごとの部分（cardSpecText / cardOriginText / cardTagsHtml / cardHighlightText /
+// ツールごとの部分（cardSpecText / cardOriginText / cardScaleHtml / cardMarksHtml / cardTagItems /
 // cardTitlePrefixHtml / cardExtraClass / cardReasonHtml）は「ツールごとに違う部分」で定義する。
+// カードは「ひと目版」（2026-12-06）：写真・名前・価格・産地の1行・タグ3つまで（＋「+N」）。
+// 説明文・商品コード・未確認の注意は詳細画面だけに出す。
+// opts.selected＝今選んでいる条件の値（合うタグを先頭に）、opts.badge＝一致度、opts.extra＝料理の理由
 function productCardHtml(p, opts) {
   const o = opts || {};
-  const price = priceText(p); // 取り寄せ候補は「参考 ○円」
   const spec = cardSpecText(p);
-  const hlText = cardHighlightText(p);
-  const highlight = o.highlight && hlText
-    ? `<div class="highlight clamp" data-clamp>${escapeHtml(hlText)}</div><div class="clampHint" data-clamp>タップで全文 ▼</div>` : '';
+  const tags = pickCardTags(cardTagItems(p), o.selected || [], CARD_TAG_MAX);
   const extraClass = cardExtraClass(p);
   return `
     <div class="card pcard${hasThumb(p) ? '' : ' noimg'}${extraClass ? ' ' + extraClass : ''}" data-code="${escapeHtml(p.code)}">
       ${thumbHtml(p)}
-      <div>${compareButtonHtml(p)}
-        <h3>${isBackorder(p) ? '<span class="backorderMark">店頭になし</span>' : ''}${featuredMarkHtml(p)}${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
-        <div class="pcPrice">${price}${spec ? `<small>${escapeHtml(spec)}</small>` : ''}</div>
-        <div class="meta">${escapeHtml(cardOriginText(p))}</div>
-        ${o.badge || ''}
-        <div class="pcTags">${cardTagsHtml(p)}</div>
-      </div>
+      <h3 class="pcName">${isBackorder(p) ? '<span class="backorderMark">店頭になし</span>' : ''}${featuredMarkHtml(p)}${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
+      <div class="pcPrice">${escapeHtml(priceText(p))}</div>
+      <div class="pcMeta"><span class="pcOrigin">${escapeHtml(cardOriginText(p))}</span>${spec ? `<span class="pcSpec">${escapeHtml(spec)}</span>` : ''}</div>
+      ${cardScaleHtml(p)}
+      <div class="pcTags">${o.badge || ''}${cardMarksHtml(p)}${tags.shown.map((t) => glossaryTagHtml(t.text, t.cls)).join('')}${tags.more ? `<span class="tag tagMore">+${tags.more}</span>` : ''}</div>
+      ${compareButtonHtml(p)}
       ${o.extra || ''}
-      ${highlight}
-      ${o.highlight ? confidenceCaution(p) : ''}
-      <div class="code">コード: ${escapeHtml(p.code)}</div>
     </div>
   `;
 }
 
-// 説明文は3行までに縮め、タップで全文を開閉する
-document.body.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-clamp]');
-  if (!el) return;
-  const card = el.closest('.pcard');
-  const text = card.querySelector('.highlight');
-  const hint = card.querySelector('.clampHint');
-  const open = text.classList.toggle('clamp') === false;
-  hint.textContent = open ? '閉じる ▲' : 'タップで全文 ▼';
-});
-
 // ---------- 3ツール共通：レコメンド（タップで即結果＋下の「結果を見る」ボタン） ----------
 
-function renderResultCard(entry) {
-  // フリーワードだけで検索した場合は一致度を計算する条件がなく、全件「0%」と出て誤解を招くため表示しない（2026-10修正）
-  let badge = '';
-  if (entry.totalCriteria > 0) {
-    badge = entry.score === 1
-      ? '<span class="match full">条件に全部一致</span>'
-      : `<span class="match">一致度 ${Math.round(entry.score * 100)}%</span>`;
-  }
-  return productCardHtml(entry.product, { badge, highlight: true, extra: cardReasonHtml(entry) });
+// 一致度の印は「一部だけ合う」商品にだけ出す（全部合う商品は件数の見出しで分かる。2026-12-06）。
+// フリーワードだけの検索（条件の数0）では出さない
+function renderResultCard(entry, selected) {
+  const badge = entry.totalCriteria > 0 && entry.score < 1 ? `<span class="match">一致度 ${Math.round(entry.score * 100)}%</span>` : '';
+  return productCardHtml(entry.product, { badge, selected, extra: cardReasonHtml(entry) });
+}
+
+// 選んでいる条件の値（カードのタグを並べる順に使う。料理の自由入力で分かった料理も含む）
+function selectedTagValues(criteria) {
+  const checked = Array.from(document.querySelectorAll('#criteriaForm input[type="checkbox"]:checked')).map((el) => el.value);
+  return Array.from(new Set(checked.concat(criteria.pairingTags || [])));
 }
 
 let lastResults = { has: false, withCriteria: false, fullCount: 0, shown: 0, backorder: 0 };
@@ -1905,6 +2095,7 @@ let resultsLimit = RESULTS_PAGE;
 function runSearch(keepLimit) {
   if (keepLimit !== true) resultsLimit = RESULTS_PAGE;
   const criteria = currentCriteria();
+  renderCriteriaChips(); // 結果の上の「選択中」と「さらに絞る」の数（条件がなくても数は直す）
   const resultsEl = document.getElementById('results');
   const bar = document.getElementById('resultsBar');
   if (!hasAnyCriteria(criteria)) {
@@ -1914,6 +2105,7 @@ function runSearch(keepLimit) {
     updateDock();
     return;
   }
+  const selected = selectedTagValues(criteria);
   const all = rankProducts(PRODUCTS, criteria, Infinity);
   const withCriteria = all.length > 0 && all[0].totalCriteria > 0;
   // 条件が1つも合わない商品（一致度0%）は出さない。フリーワードだけのときは全件が「一致」
@@ -1937,9 +2129,9 @@ function runSearch(keepLimit) {
     + (notes.length ? `<small>${notes.join('／')}</small>` : '');
   document.getElementById('resultsCount').innerHTML = countHtml;
   bar.classList.remove('hidden');
-  const backorderHtml = rest > 0 ? '' : backorderSectionHtml(backorderHits.map(renderResultCard).join(''), backorderHits.length);
+  const backorderHtml = rest > 0 ? '' : backorderSectionHtml(backorderHits.map((e) => renderResultCard(e, selected)).join(''), backorderHits.length);
   resultsEl.innerHTML = (top.length > 0
-    ? top.map(renderResultCard).join('')
+    ? top.map((e) => renderResultCard(e, selected)).join('')
       + (rest > 0 ? `<button type="button" id="resultsMoreButton" class="secondary" style="width:100%;">もっと見る（残り${rest}件）</button>` : '')
     : (backorderHits.length > 0
       ? '<p class="muted">店頭の商品には条件に合うものがありませんでした。</p>'
@@ -2003,6 +2195,64 @@ document.getElementById('clearCriteriaButton').addEventListener('click', () => {
   runSearch();
 });
 
+// ---------- 4ツール共通：選んでいる条件の表示と「さらに絞る」の数（2026-12-06） ----------
+// 選んでいる条件を結果の上に「選択中：赤 ✕　牛肉 ✕　[全部クリア]」と並べ、✕ でその条件だけ外す。
+// 「さらに絞る」の見出しには、中で選んでいる条件の数を出す（0個のときは出さない）
+
+let shownChips = []; // 今出している「選択中」の条件（✕ を押したときに、どの欄を空にするか）
+
+// 今選んでいる条件を画面の欄から集める。{ label, els（外すときに空にする欄）, inMore（「さらに絞る」の中か）}
+// 文字の欄（フリーワード・料理の自由入力）→ チェックの付いたボタン（画面の上から順）→ 価格の自由入力（ワインだけ。下限・上限で1つ）
+function collectCriteriaChips() {
+  const form = document.getElementById('criteriaForm');
+  const inMore = (el) => !!el.closest('#moreCriteria');
+  const chips = [];
+  form.querySelectorAll('input[type="text"]').forEach((el) => {
+    const v = el.value.trim();
+    if (v) chips.push({ label: '「' + v + '」', els: [el], inMore: inMore(el) });
+  });
+  form.querySelectorAll('input[type="checkbox"]:checked').forEach((el) => {
+    chips.push({ label: el.getAttribute('data-chip') || el.value, els: [el], inMore: inMore(el) });
+  });
+  const nums = Array.from(form.querySelectorAll('input[type="number"]'));
+  if (nums.some((el) => el.value !== '')) {
+    const val = (el) => (el && el.value !== '' ? Number(el.value) : null);
+    chips.push({ label: priceRangeChipText(val(nums[0]), val(nums[1])), els: nums, inMore: inMore(nums[0]) });
+  }
+  return chips;
+}
+
+function renderCriteriaChips() {
+  shownChips = collectCriteriaChips();
+  const n = shownChips.filter((c) => c.inMore).length;
+  document.getElementById('moreCriteriaCount').textContent = n ? '（' + n + '個選択中）' : '';
+  document.getElementById('criteriaChips').innerHTML = shownChips.length
+    ? '<span class="critLabel">選択中：</span>'
+      + shownChips.map((c, i) => '<button type="button" class="critChip" data-chip-index="' + i + '" aria-label="' + escapeHtml(c.label) + ' を外す">'
+        + escapeHtml(c.label) + ' ✕</button>').join('')
+      + '<button type="button" class="critClear" data-chip-clear>全部クリア</button>'
+    : '';
+}
+
+document.getElementById('criteriaChips').addEventListener('click', (e) => {
+  if (e.target.closest('[data-chip-clear]')) { document.getElementById('clearCriteriaButton').click(); return; }
+  const b = e.target.closest('[data-chip-index]');
+  if (!b) return;
+  const chip = shownChips[Number(b.getAttribute('data-chip-index'))];
+  if (!chip) return;
+  chip.els.forEach((el) => { if (el.type === 'checkbox') el.checked = false; else el.value = ''; });
+  if (typeof updateRegionField === 'function') updateRegionField(); // 国を外したら地方の欄も合わせる
+  runSearch();
+});
+
+// レコメンドの結果カードも、押すと詳細が開く（用語集の ⓘ タグと「＋比べる」は除く。2026-12-06）
+document.getElementById('results').addEventListener('click', (e) => {
+  if (e.target.closest('.tag.glossary')) return;
+  if (e.target.closest('[data-cmp]')) return;
+  const card = e.target.closest('.pcard');
+  if (card) openDetail(card.getAttribute('data-code'));
+});
+
 // ---------- 3ツール共通：一覧タブ（検索・かんたん絞り込み・並べ替え・件数） ----------
 
 let listQuick = '';
@@ -2036,7 +2286,7 @@ function renderListResults() {
 }
 
 document.getElementById('listResults').addEventListener('click', (e) => {
-  if (e.target.closest('.tag')) return; // タグクリックは用語集を優先
+  if (e.target.closest('.tag.glossary')) return; // 用語集の ⓘ タグは用語集を優先（それ以外のタグは詳細が開く）
   if (e.target.closest('[data-cmp]')) return; // 「＋比べる」は詳細を開かない
   const card = e.target.closest('.pcard');
   if (card) openDetail(card.getAttribute('data-code'));
@@ -2151,6 +2401,57 @@ document.getElementById('compareContent').addEventListener('click', (e) => {
   }
 });
 
+// ---------- 4ツール共通：詳細画面の「似た味わい」（2026-12-06） ----------
+// 似ているかの点数（similarityScore）と共通点の文（similarityNote）はツールごとの scoring.js、選び方（pickSimilar）は4ツール共通。
+// 押すとその商品の詳細に切り替わり、画面の上に戻る
+
+function similarSectionHtml(p) {
+  const list = pickSimilar(p, PRODUCTS, similarityScore);
+  if (!list.length) return '';
+  const items = list.map((s) => {
+    const q = s.product;
+    return '<button type="button" class="simItem" data-similar="' + escapeHtml(q.code) + '">' + thumbHtml(q)
+      + '<span class="simBody">' + (s.tier ? '<small class="simTier">' + escapeHtml(SIMILAR_TIER_LABELS[s.tier]) + '</small>' : '')
+      + '<b>' + escapeHtml(q.name) + '</b><span class="simNote">' + escapeHtml(similarityNote(p, q) || '味わいが近い') + '</span></span>'
+      + '<span class="simPrice">' + escapeHtml(priceText(q)) + '</span></button>';
+  }).join('');
+  return '<h3 class="simHead">似た味わいの' + list.length + '本</h3><div class="simList">' + items + '</div>';
+}
+
+document.getElementById('detailContent').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-similar]');
+  if (!b) return;
+  openDetail(b.getAttribute('data-similar'));
+  document.querySelector('#detailOverlay .sheet').scrollTop = 0;
+});
+
+// ---------- 4ツール共通：画面の上のメニュー（2026-12-06） ----------
+// 「⋯」で「今すぐ同期」「ログアウト」の小さなメニューを開く。メニューの外か、メニューの項目を押すと閉じる
+// （項目そのものの動きは、それぞれのボタンに付けた今までの処理のまま）
+
+function setAppMenu(open) {
+  document.getElementById('appMenu').classList.toggle('hidden', !open);
+  document.getElementById('appMenuButton').setAttribute('aria-expanded', String(open));
+}
+
+document.getElementById('appMenuButton').addEventListener('click', (e) => {
+  e.stopPropagation();
+  setAppMenu(document.getElementById('appMenu').classList.contains('hidden'));
+});
+
+document.addEventListener('click', (e) => {
+  if (document.getElementById('appMenu').classList.contains('hidden')) return;
+  if (e.target.closest('#appMenu') && !e.target.closest('button')) return;
+  setAppMenu(false);
+});
+
+// iPhone は押せない場所では click が来ないので、外を触った時点で閉じる（2026-12-06）
+document.addEventListener('pointerdown', (e) => {
+  if (document.getElementById('appMenu').classList.contains('hidden')) return;
+  if (e.target.closest('#appMenu') || e.target.closest('#appMenuButton')) return;
+  setAppMenu(false);
+});
+
 // ---------- 詳細オーバーレイ ----------
 
 function openDetail(code) {
@@ -2174,6 +2475,7 @@ function openDetail(code) {
     ${pairingReasonLines}
     ${p.trivia ? `<h3>商品情報</h3><div class="trivia">${escapeHtml(p.trivia)}</div>` : ''}
     ${statusNoteHtml(p)}
+    ${similarSectionHtml(p)}
     ${confidenceCaution(p)}
     ${checkedNoteHtml(p)}
     ${staffNoteHtml(p)}
