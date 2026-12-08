@@ -1705,9 +1705,11 @@ function metaLineHtml(p) {
 
 // 確証度の表示（4ツール共通、2026-11-29 に2段階へ）：low・未設定の項目があれば ⚠（強い警告）、
 // medium だけなら控えめな「一部未確認」。どの項目かは CONFIDENCE_FIELDS（ツールごとに違う部分）で決める。
+// 3つ目が true の項目は、値が空なら数えない（ワインの説明文の確度：列を足す前の商品は空のまま。2026-12-08）。
 function confidenceCaution(p) {
   const level = (f) => (p[f] === 'high' || p[f] === 'medium' ? p[f] : 'low');
-  const labels = (lv) => CONFIDENCE_FIELDS.filter(([f]) => level(f) === lv).map(([, label]) => label).join('／');
+  const fields = CONFIDENCE_FIELDS.filter(([f, , skipEmpty]) => !(skipEmpty && (p[f] === null || p[f] === undefined || p[f] === '')));
+  const labels = (lv) => fields.filter(([f]) => level(f) === lv).map(([, label]) => label).join('／');
   const low = labels('low');
   if (low) return `<div class="caution">⚠ 確証度の低い情報があります（${low}）。下記コードで現物のラベルをご確認ください</div>`;
   const mid = labels('medium');
@@ -1941,7 +1943,7 @@ function parsePriceInput(id) {
 // ---------- ツールごとに違う部分（ワイン） ----------
 
 // 確証度の表示で「どの情報が未確認か」の名前（confidenceCaution が使う）
-const CONFIDENCE_FIELDS = [['nameConfidence', '商品名'], ['attributeConfidence', '産地・品種などの項目']];
+const CONFIDENCE_FIELDS = [['nameConfidence', '商品名'], ['attributeConfidence', '産地・品種などの項目'], ['highlightConfidence', '説明文', true]];
 // 比較表の行（上から。味わいを先頭に）。tags はタグの行、html はそのまま出す行（escapeHtml 済みで返す）
 const COMPARE_ROWS = [
   { label: '甘辛・ボディ', html: (p) => tasteScaleHtml(p, false) },
