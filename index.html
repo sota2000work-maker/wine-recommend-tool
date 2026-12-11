@@ -285,6 +285,12 @@
   .pcTags .tag { font-size: 13px; padding: 2px 8px; margin: 2px 4px 2px 0; }
   .pcTags .tag.tagMore { background: transparent; border-style: dashed; color: var(--ink-soft); }
   .pcard .match { font-size: 12px; margin: 2px 6px 2px 0; }
+  .pcard .match.textHit { color: var(--ink-soft); background: #ececec; }
+  .pcard > .pcVariants { grid-column: 2 / -1; grid-row: 6; margin: 2px 0 0; font-size: 12px; color: var(--ink-soft); }
+  .pcard.noimg > .pcVariants { grid-column: 1 / -1; }
+  .zeroGuide { margin: 4px 0 12px; }
+  .zeroGuide p { margin: 0 0 8px; font-size: 14px; }
+  .zeroGuide button { width: 100%; min-height: 44px; margin: 0 0 8px; }
   .pcard > .cmpBtn { grid-area: cmp; align-self: end; float: none; margin: 0; }
   .pcard > .pcReason { grid-area: reason; margin: 2px 0 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* 詳細画面の「似た味わい」 */
@@ -346,7 +352,7 @@ try {
   <form id="criteriaForm">
     <fieldset>
       <legend>フリーワード検索（任意）</legend>
-      <input type="text" id="recommendFreeText" placeholder="商品名・産地・品種で検索">
+      <input type="text" id="recommendFreeText" placeholder="商品名・生産者・産地・品種・容量・説明文で検索">
     </fieldset>
 
     <fieldset>
@@ -426,7 +432,7 @@ try {
 </section>
 
 <section id="tab-list" class="tabPanel">
-  <input type="text" id="listSearch" placeholder="商品名・産地・品種で検索">
+  <input type="text" id="listSearch" placeholder="商品名・生産者・産地・品種・容量・説明文で検索">
   <div class="listTools">
     <div id="listQuickChips" class="quickChips" role="group" aria-label="絞り込み"></div>
     <div class="listMeta">
@@ -763,6 +769,10 @@ const SEARCH_VARIANTS = [
   ['ピノ・ノアール', 'ピノ・ノワール'],
   ['イヤ', 'イア'],         // ナイヤガラ → ナイアガラ
   ['カルム', 'カルメ'],     // カルムネール → カルメネール
+  ['一升瓶', '1800ml'],           // 容量の言い方（2026-12-11）
+  ['一升', '1800ml'],
+  ['四合瓶', '720ml'],
+  ['四合', '720ml'],
 ];
 
 // ---------- 4ツール共通：検索の表記ゆれ吸収（ワイン・ウイスキー・焼酎・日本酒で同じ。違うのは上の SEARCH_VARIANTS だけ） ----------
@@ -798,14 +808,249 @@ function normalizeSearchText(str) {
 }
 // ---------- 4ツール共通ここまで ----------
 
-// 商品名・国・地方・品種を対象にした部分一致検索（一覧タブ・レコメンドタブ共通）。表記ゆれは normalizeSearchText で吸収する
-function matchesFreeText(product, text) {
-  if (!text) return true;
-  const q = normalizeSearchText(text);
-  if (!q) return true;
-  return [product.name, product.country, product.region, ...(product.varieties || [])]
-    .filter(Boolean).some((v) => normalizeSearchText(v).includes(q));
+// ==== 並び・容量まとめ・検索の当たり方（4ツール共通。ここから）====
+// 設計書：共通\docs\specs\2026-12-11-ranking-search-fix-design.md（2026-12-11）。4ツールで一字一句同じにする（共通\ranking_sync.test.js）。
+// ツールごとに違うもの（MISS_WEIGHTS・MULTI_TAG_FIELDS・EXACT_TERMS・productVolumeText・nameSearchValues・
+// descriptionSearchValues）は、このブロックのすぐ後ろの「〇〇だけ：並び・検索の表」に置く。
+
+function rankNum(v, d) { return typeof v === 'number' && !Number.isNaN(v) ? v : d; }
+
+// 日替わりの順：商品コード＋日本時間の日付から決まる数（FNV-1a）。同じ日なら誰が使っても同じ順になる
+function dailyRank(code, dayText) {
+  const s = String(code) + '|' + String(dayText);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h;
 }
+
+// 選んだ価格の範囲。価格帯ボタンは帯ごと（上の端は含まない＝open）、ワインの自由入力は1つ（上の端を含む）。価格の条件がなければ []
+function priceRangesOf(criteria) {
+  const c = criteria || {};
+  const hasMin = c.priceMin !== null && c.priceMin !== undefined;
+  const hasMax = c.priceMax !== null && c.priceMax !== undefined;
+  if (hasMin || hasMax) return [{ lo: hasMin ? c.priceMin : -Infinity, hi: hasMax ? c.priceMax : Infinity, open: false }];
+  return PRICE_BANDS.filter((b) => (c.priceBandIds || []).includes(b.id)).map((b) => ({ lo: b.min, hi: b.max, open: true }));
+}
+
+// 選んだ価格の範囲からのはみ出し（円）。範囲内・価格の条件なしは 0、価格不明は Infinity
+function priceGap(product, criteria) {
+  const ranges = priceRangesOf(criteria);
+  if (!ranges.length) return 0;
+  const price = product ? product.price : null;
+  if (price === null || price === undefined || !Number.isFinite(Number(price))) return Infinity;
+  const v = Number(price);
+  return Math.min(...ranges.map((r) => {
+    if (v < r.lo) return r.lo - v;
+    if (r.open ? v >= r.hi : v > r.hi) return v - r.hi + (r.open ? 1 : 0);
+    return 0;
+  }));
+}
+
+// 外れた条件の重さ（重いほど後ろ）。breakdown の false・null（価格不明）・空の配列（ワインの料理）を「外れ」とみなす
+function isMissed(v) { return v === false || v === null || (Array.isArray(v) && v.length === 0); }
+function missWeightOf(breakdown) {
+  let w = 0;
+  Object.keys(breakdown || {}).forEach((k) => { if (isMissed(breakdown[k])) w = Math.max(w, MISS_WEIGHTS[k] || 1); });
+  return w;
+}
+
+// 当たった数（選んだ値のうち、その品にあるもの）と狙いの絞れ方（その品の値のうち、選んだものの割合）。
+// 数えるのは、選んだ「複数持てる項目」（MULTI_TAG_FIELDS）だけ
+function tagFit(product, criteria) {
+  let hits = 0;
+  let own = 0;
+  MULTI_TAG_FIELDS.forEach((f) => {
+    const selected = (criteria && criteria[f.key]) || [];
+    if (!selected.length) return;
+    const values = f.values(product || {}) || [];
+    own += values.length;
+    hits += values.filter((v) => selected.includes(v)).length;
+  });
+  return { hits, focus: own ? hits / own : 0 };
+}
+
+// レコメンドの1件分（scoreProduct の結果に、並びに使う値を足す）。tier はフリーワードの当たり方（1＝名前など、2＝説明文だけ）
+function rankEntry(product, criteria, tier, dayText) {
+  const s = scoreProduct(product, criteria);
+  const fit = tagFit(product, criteria);
+  return Object.assign({ product }, s, {
+    textTier: tier,
+    missWeight: missWeightOf(s.breakdown),
+    priceGap: s.score < 1 ? priceGap(product, criteria) : 0,
+    tagHits: fit.hits,
+    tagFocus: fit.focus,
+    daily: dailyRank(product.code, dayText),
+  });
+}
+
+// 並びの比べ方（店のおすすめ・日替わりの前まで）：フリーワードの当たり方 → 一致率 → 合った条件の数 →
+// 外れた条件の重さ → 価格のはみ出し → 当たった数 → 狙いの絞れ方
+function compareCore(a, b) {
+  return rankNum(a.textTier, 1) - rankNum(b.textTier, 1)
+    || rankNum(b.score, 0) - rankNum(a.score, 0)
+    || rankNum(b.matchedCount, 0) - rankNum(a.matchedCount, 0)
+    || rankNum(a.missWeight, 0) - rankNum(b.missWeight, 0)
+    || rankNum(a.priceGap, 0) - rankNum(b.priceGap, 0)
+    || rankNum(b.tagHits, 0) - rankNum(a.tagHits, 0)
+    || rankNum(b.tagFocus, 0) - rankNum(a.tagFocus, 0);
+}
+
+// ---- 容量違いをまとめる（レコメンドだけ）。名前から (小)(大) などと容量を除いた形が同じで、容量が違う品を1枚にする ----
+const VARIANT_SIZE_RE = /\(\s*(?:小|中|大|特大|ミニ|ハーフ)\s*\)/g;
+const VARIANT_VOLUME_RE = /\d+(?:\.\d+)?\s*(?:ml|cl|l)(?![a-z])/gi;
+function variantKey(name) {
+  return String(name || '').normalize('NFKC').replace(VARIANT_SIZE_RE, '').replace(VARIANT_VOLUME_RE, '')
+    .replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim();
+}
+function variantVolumeMl(text) {
+  const s = String(text || '').normalize('NFKC').toLowerCase();
+  let m = s.match(/(\d+(?:\.\d+)?)\s*ml/);
+  if (m) return Math.round(Number(m[1]));
+  m = s.match(/(\d+(?:\.\d+)?)\s*cl/);
+  if (m) return Math.round(Number(m[1]) * 10);
+  m = s.match(/(\d+(?:\.\d+)?)\s*l(?![a-z])/);
+  if (m) return Math.round(Number(m[1]) * 1000);
+  return null;
+}
+// 720ml・700ml に近いほど小さい数（代表を選ぶときの最後の決め手）
+function variantStandardDistance(entry) {
+  const ml = variantVolumeMl(productVolumeText(entry.product || {}));
+  return ml === null ? Infinity : Math.min(Math.abs(ml - 720), Math.abs(ml - 700));
+}
+// entries は並べ終えた順（一番合う品が先）。返すのは、まとめた後の並び（まとまりは最初の品の位置）。
+// 代表は一番合う品。compareCore で同点なら 720ml・700ml に近い品。各件に variants（ほかの容量の品。容量の小さい順）を付ける
+function groupVolumeVariants(entries) {
+  const groups = [];
+  const byKey = new Map();
+  (entries || []).forEach((e) => {
+    const key = variantKey(e.product && e.product.name);
+    const ml = variantVolumeMl(productVolumeText(e.product || {}));
+    const list = key ? (byKey.get(key) || []) : [];
+    const g = ml === null ? null : list.find((x) => !x.mls.includes(ml) && !x.mls.includes(null));
+    if (g) { g.members.push(e); g.mls.push(ml); return; }
+    const ng = { members: [e], mls: [ml] };
+    groups.push(ng);
+    if (key) { list.push(ng); byKey.set(key, list); }
+  });
+  return groups.map((g) => {
+    const first = g.members[0];
+    let best = first;
+    g.members.forEach((m) => {
+      if (m !== best && compareCore(m, first) === 0 && variantStandardDistance(m) < variantStandardDistance(best)) best = m;
+    });
+    const mlOf = (p) => rankNum(variantVolumeMl(productVolumeText(p)), Infinity);
+    const variants = g.members.filter((m) => m !== best).map((m) => m.product).sort((a, b) => mlOf(a) - mlOf(b));
+    return Object.assign({}, best, { variants });
+  });
+}
+
+// ---- フリーワードの当たり方 ----
+// 前後の文字を見るための軽いそろえ方（長音・中黒・空白は消さない。normalizeSearchText は消してしまうため）
+function wordNormalize(str) {
+  return String(str).normalize('NFKC').toLowerCase()
+    .replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+    .replace(SEARCH_CHAR_RE, (c) => SEARCH_CHAR_MAP[c]);
+}
+const KATAKANA_CHAR_RE = /[ァ-ヺー]/;
+// text の中に term が「前後がカタカナでない位置」にあるか（「アイラ」で「アイランズ」、「ライ」で「ドライ」を除く）
+function containsAsWord(text, term) {
+  const t = wordNormalize(text || '');
+  const w = wordNormalize(term || '');
+  if (!w) return false;
+  for (let i = t.indexOf(w); i >= 0; i = t.indexOf(w, i + 1)) {
+    const before = i > 0 ? t.charAt(i - 1) : '';
+    const after = t.charAt(i + w.length);
+    if (!KATAKANA_CHAR_RE.test(before) && !KATAKANA_CHAR_RE.test(after)) return true;
+  }
+  return false;
+}
+// 決まった名前とぴったり同じ言葉の表を作る。list は [言葉, その項目で一致するかの関数（なければ null）, { words: false }（名前・説明文は見ない）]
+function exactTermTable(list) {
+  const table = {};
+  list.forEach(([term, field, opts]) => {
+    table[normalizeSearchText(term)] = Object.assign({ word: term, field: field || null, words: true }, opts || {});
+  });
+  return table;
+}
+// フリーワードの当たり方：0＝当たらない、1＝名前などで当たった（言葉なしも1）、2＝説明文だけで当たった。
+// 決まった名前とぴったり同じ言葉は、その項目の値か、名前・説明文の「前後がカタカナでない位置」で探す
+function freeTextTier(product, text) {
+  const q = normalizeSearchText(String(text || '').trim());
+  if (!q) return 1;
+  const p = product || {};
+  const names = nameSearchValues(p).filter(Boolean).map(String);
+  const descs = descriptionSearchValues(p).filter(Boolean).map(String);
+  const exact = Object.prototype.hasOwnProperty.call(EXACT_TERMS, q) ? EXACT_TERMS[q] : null;
+  if (exact) {
+    if (exact.field && exact.field(p)) return 1;
+    if (!exact.words) return 0;
+    if (names.some((v) => containsAsWord(v, exact.word))) return 1;
+    return descs.some((v) => containsAsWord(v, exact.word)) ? 2 : 0;
+  }
+  if (names.some((v) => normalizeSearchText(v).includes(q))) return 1;
+  return descs.some((v) => normalizeSearchText(v).includes(q)) ? 2 : 0;
+}
+function matchesFreeText(product, text) { return freeTextTier(product, text) > 0; }
+
+// ---- 全部合う品がないときの案内：条件の組を1つずつ外したときの数 ----
+function clearCriteriaKeys(criteria, keys) {
+  const c = Object.assign({}, criteria);
+  keys.forEach((k) => {
+    const v = c[k];
+    if (Array.isArray(v)) c[k] = [];
+    else if (typeof v === 'boolean') c[k] = false;
+    else if (typeof v === 'string') c[k] = '';
+    else c[k] = null;
+  });
+  return c;
+}
+function isCriteriaGroupActive(criteria, keys) {
+  return keys.some((k) => {
+    const v = criteria[k];
+    if (Array.isArray(v)) return v.length > 0;
+    if (typeof v === 'string') return v.trim() !== '';
+    return v !== null && v !== undefined && v !== false;
+  });
+}
+// 店頭の品で、条件に全部合う品の数（容量違いはまとめて1件。条件が言葉だけなら当たった品の数）
+function fullOnShelfCount(products, criteria, opts) {
+  const all = rankProducts(products, criteria, Infinity, opts);
+  const shelf = groupVolumeVariants(all.filter((e) => !isBackorder(e.product)));
+  return shelf.filter((e) => e.totalCriteria === 0 || e.score === 1).length;
+}
+// groups：[{ id, keys }]。選んでいる組を1つずつ外したときの数。0件の組は除き、多い順（同数は groups の順）に3つまで。
+// 選んでいる組が1つだけなら [] を返す（外すと条件がなくなるため）
+function relaxSuggestions(products, criteria, groups, opts) {
+  const active = groups.filter((g) => isCriteriaGroupActive(criteria, g.keys));
+  if (active.length < 2) return [];
+  return active
+    .map((g) => ({ id: g.id, count: fullOnShelfCount(products, clearCriteriaKeys(criteria, g.keys), opts) }))
+    .filter((r) => r.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3);
+}
+// ==== 並び・容量まとめ・検索の当たり方（4ツール共通。ここまで）====
+
+// ---- ワインだけ：並び・検索の表（2026-12-11。使い方は上の共通ブロック） ----
+// 外れた条件の重さ：1＝甘辛・ボディ・味わい・料理、3＝予算、4＝国・地方・品種、5＝色（breakdown のキー）
+const MISS_WEIGHTS = { sweetness: 1, body: 1, tasteTags: 1, pairingTags: 1, price: 3, country: 4, region: 4, varieties: 4, color: 5 };
+const MULTI_TAG_FIELDS = [
+  { key: 'tasteTags', values: (p) => p.tasteTags || [] },
+  { key: 'pairingTags', values: (p) => p.pairingTags || [] },
+  { key: 'varieties', values: (p) => p.varieties || [] },
+];
+function productVolumeText(p) { return (p && p.size) || ''; }
+function nameSearchValues(p) { return [p.name, p.producer, p.country, p.region, ...(p.varieties || []), p.size]; }
+function descriptionSearchValues(p) {
+  const reasons = p.pairingReasons && typeof p.pairingReasons === 'object' ? Object.values(p.pairingReasons) : [p.pairingReasons];
+  return [p.trivia, ...reasons];
+}
+// 品種は入れない（「シラー」と「シラーズ」のように前後の文字で外れる品が出るため。品種は今までどおり部分一致）
+const EXACT_TERMS = exactTermTable([
+  ...COLORS.map((c) => [c, (p) => p.color === c]),
+  ...COUNTRIES.filter((c) => c !== 'その他').map((c) => [c, (p) => p.country === c]),
+  ...Object.values(REGIONS_BY_COUNTRY).flat().map((r) => [r, (p) => p.region === r]),
+]);
 
 // スプレッドシート由来の真偽値は true（チェックボックス）でも "TRUE"（文字列）でも来うるのでそろえる
 function isTrue(v) {
@@ -834,11 +1079,17 @@ function passesFilters(product, criteria) {
   return true;
 }
 
-function rankProducts(products, criteria, topN) {
-  const active = products.filter((p) => p.status !== 'discontinued' && matchesFreeText(p, criteria.freeText) && passesFilters(p, criteria));
-  const scored = active.map((p) => ({ product: p, ...scoreProduct(p, criteria) }));
-  scored.sort(compareScored); // 同点なら店のおすすめを先に（compareScored は下の4ツール共通部分）
-  return scored.slice(0, topN);
+// レコメンドの並び（2026-12-11）。opts.now（ミリ秒）は日替わりの日付を決める（テスト用。省略で今）
+function rankProducts(products, criteria, topN, opts) {
+  const day = todayText(opts && opts.now);
+  const out = [];
+  products.forEach((p) => {
+    if (p.status === 'discontinued' || !passesFilters(p, criteria)) return;
+    const tier = freeTextTier(p, criteria.freeText);
+    if (tier > 0) out.push(rankEntry(p, criteria, tier, day));
+  });
+  out.sort(compareScored); // 並べ方は共通ブロックの compareCore と、店のおすすめ・日替わり（compareScored）
+  return out.slice(0, topN);
 }
 
 // 結果の並べ替え（3ツール共通。entries は rankProducts の戻り値、または { product } の配列）。
@@ -876,9 +1127,9 @@ function orderHits(hits, mode) {
 // 店のおすすめ（シートの featured 列）。TRUE（真偽値）でも "true"（文字）でも印とみなす
 function isFeatured(p) { return !!p && (p.featured === true || String(p.featured).toLowerCase() === 'true'); }
 
-// 結果の並び：一致度 → 合った条件の数 → 店のおすすめ → シートの順（sort は順番を保つ）
+// 結果の並び（2026-12-11）：compareCore（並び・容量まとめの共通ブロック）→ 店のおすすめ → 日替わり
 function compareScored(a, b) {
-  return b.score - a.score || b.matchedCount - a.matchedCount || isFeatured(b.product) - isFeatured(a.product);
+  return compareCore(a, b) || isFeatured(b.product) - isFeatured(a.product) || rankNum(a.daily, 0) - rankNum(b.daily, 0);
 }
 
 // 時期が変わると古くなる記述（限定・受賞・販売量No.1・〇年連続・唯一・新商品・リニューアル・〇年ヴィンテージ）。
@@ -928,9 +1179,10 @@ const BACKORDER_RECOMMEND_MAX = 3;
 // おすすめの結果（rankProducts の戻り値＝一致度順）を、店頭の分と取り寄せ候補に分ける。
 // 取り寄せ候補は一致度の上位 BACKORDER_RECOMMEND_MAX 件を選んでから、店頭の分と同じ並び順で並べる
 function splitRecommendHits(hits, mode) {
+  // 容量違いは1枚にまとめてから並べ替える（2026-12-11。代表の価格で価格順になる）
   return {
-    onShelf: orderHits(hits.filter((e) => !isBackorder(e.product)), mode),
-    backorder: orderHits(hits.filter((e) => isBackorder(e.product)).slice(0, BACKORDER_RECOMMEND_MAX), mode),
+    onShelf: orderHits(groupVolumeVariants(hits.filter((e) => !isBackorder(e.product))), mode),
+    backorder: orderHits(groupVolumeVariants(hits.filter((e) => isBackorder(e.product))).slice(0, BACKORDER_RECOMMEND_MAX), mode),
   };
 }
 
@@ -2065,14 +2317,34 @@ function cardTitlePrefixHtml(p) { return swatchesHtml(p); }
 function cardExtraClass(p) { return cardClasses(p); }
 function cardReasonHtml(entry) { return buildReasonText(entry.product, entry.breakdown && entry.breakdown.pairingTags); }
 
-// 一覧タブ：国名そのものを入力したときは国で絞る（「チリ」で産地「シチリア」が出ないように）
+// 一覧タブ：国名そのものを入力したときは国で絞る（「チリ」で産地「シチリア」が出ないように）。
+// それ以外は、名前などで当たった品を先に、説明文だけで当たった品を後ろに（2026-12-11）
 function listTextFilter(products, q) {
   if (!q) return products;
   if (products.some((p) => p.country === q)) return products.filter((p) => p.country === q);
-  return products.filter((p) => matchesFreeText(p, q));
+  const hits = products.map((p) => ({ p, t: freeTextTier(p, q) })).filter((x) => x.t > 0);
+  return hits.filter((x) => x.t === 1).concat(hits.filter((x) => x.t === 2)).map((x) => x.p);
 }
 const LIST_QUICK_VALUES = [...COLORS, 'スパークリング'];
 function listQuickMatch(p, value) { return value === 'スパークリング' ? isTrue(p.sparkling) : p.color === value; }
+
+// 全部合う品がないときに「外すと何件」を数える条件の組（2026-12-11）。names＝チェックの name、ids＝そのほかの入力欄の id
+const RELAX_GROUPS = [
+  { id: 'freeText', keys: ['freeText'], label: '言葉', ids: ['recommendFreeText'] },
+  { id: 'price', keys: ['priceBandIds', 'priceMin', 'priceMax'], label: '予算', names: ['price'], ids: ['priceMinInput', 'priceMaxInput'] },
+  { id: 'color', keys: ['colors'], label: '色', names: ['color'], showValue: true },
+  { id: 'sparkling', keys: ['sparklingOnly'], label: 'スパークリングだけ', ids: ['sparklingOnly'] },
+  { id: 'vegan', keys: ['veganOnly'], label: 'ヴィーガンだけ', ids: ['veganOnly'] },
+  { id: 'organic', keys: ['organicOnly'], label: 'オーガニックだけ', ids: ['organicOnly'] },
+  { id: 'shizuoka', keys: ['shizuokaOnly'], label: '静岡のワインだけ', ids: ['shizuokaOnly'] },
+  { id: 'country', keys: ['countries'], label: '国', names: ['country'], showValue: true },
+  { id: 'region', keys: ['regions'], label: '地方', names: ['region'], showValue: true },
+  { id: 'variety', keys: ['varieties'], label: '品種', names: ['variety'], showValue: true },
+  { id: 'sweetness', keys: ['sweetness'], label: '甘辛', names: ['sweetness'], showValue: true },
+  { id: 'body', keys: ['body'], label: 'ボディ', names: ['body'], showValue: true },
+  { id: 'tasteTag', keys: ['tasteTags'], label: '味わい', names: ['tasteTag'], showValue: true },
+  { id: 'pairing', keys: ['pairingTags'], label: '料理', names: ['pairing'], ids: ['pairingFreeText'], showValue: true },
+];
 
 // ---------- 3ツール共通：商品カード ----------
 
@@ -2117,12 +2389,71 @@ function productCardHtml(p, opts) {
 
 // ---------- 3ツール共通：レコメンド（タップで即結果＋下の「結果を見る」ボタン） ----------
 
+// ==== レコメンドの案内（4ツール共通。ここから）====
+// 2026-12-11 設計書 共通\docs\specs\2026-12-11-ranking-search-fix-design.md。4ツールで一字一句同じ（共通\ranking_sync.test.js）。
+// 条件の組（RELAX_GROUPS）はツールごとに違うので、「一覧タブ：検索欄」の近くに置く。
+
 // 一致度の印は「一部だけ合う」商品にだけ出す（全部合う商品は件数の見出しで分かる。2026-12-06）。
-// フリーワードだけの検索（条件の数0）では出さない
+// フリーワードだけの検索（条件の数0）では出さない。説明文だけで当たった品には「説明文に一致」を添える（2026-12-11）
 function renderResultCard(entry, selected) {
-  const badge = entry.totalCriteria > 0 && entry.score < 1 ? `<span class="match">一致度 ${Math.round(entry.score * 100)}%</span>` : '';
-  return productCardHtml(entry.product, { badge, selected, extra: cardReasonHtml(entry) });
+  const badge = (entry.totalCriteria > 0 && entry.score < 1 ? `<span class="match">一致度 ${Math.round(entry.score * 100)}%</span>` : '')
+    + (entry.textTier === 2 ? '<span class="match textHit">説明文に一致</span>' : '');
+  return productCardHtml(entry.product, { badge, selected, extra: (cardReasonHtml(entry) || '') + variantsLineHtml(entry) });
 }
+
+// 容量違いをまとめた品の「ほかの容量」（文字だけ。押すとカードと同じく詳細が開く）
+function variantsLineHtml(entry) {
+  const vs = (entry && entry.variants) || [];
+  if (!vs.length) return '';
+  return '<div class="pcVariants">ほかの容量：' + vs.map((p) => escapeHtml((cardSpecText(p) || '容量不明') + ' ' + priceText(p))).join('／') + '</div>';
+}
+
+// 外す組の名前：予算は「予算」、値が1つだけの組は『値』、言葉は「言葉」、それ以外は組の名前
+function relaxLabel(id, criteria) {
+  const g = RELAX_GROUPS.find((x) => x.id === id);
+  if (!g) return '';
+  if (g.id === 'freeText') return '「' + String(criteria.freeText || '').trim() + '」';
+  if (g.showValue) {
+    const vals = [].concat(...g.keys.map((k) => (Array.isArray(criteria[k]) ? criteria[k] : [])));
+    if (vals.length === 1) return '『' + vals[0] + '』';
+  }
+  return g.label;
+}
+
+// 0件・全部合う品がないときの案内（2026-12-11）。言葉だけで1品も当たらないときは、扱いのない銘柄かもしれないと伝える。
+// 全部合う品が0件のときは、条件の組を1つずつ外した場合の件数を出す（押すとその組を外して探し直す）
+function zeroGuideHtml(criteria, withCriteria, fullCount) {
+  const word = String(criteria.freeText || '').trim();
+  if (word && !PRODUCTS.some((p) => p.status !== 'discontinued' && matchesFreeText(p, word))) {
+    return '<div class="zeroGuide"><p>「' + escapeHtml(word) + '」に当たる商品は登録がありません（当店で扱いのない銘柄かもしれません）。</p>'
+      + '<button type="button" class="secondary" data-zero-clear-word>言葉を消して条件で探す</button></div>';
+  }
+  if (!withCriteria || fullCount > 0) return '';
+  const tips = relaxSuggestions(PRODUCTS, criteria, RELAX_GROUPS);
+  if (!tips.length) return '';
+  return '<div class="zeroGuide"><p>条件に全部合う商品はありません。1つ外すと：</p>'
+    + tips.map((t) => '<button type="button" class="secondary" data-relax="' + escapeHtml(t.id) + '">'
+      + escapeHtml(relaxLabel(t.id, criteria) + 'を外すと ' + t.count + '件') + '</button>').join('')
+    + '</div>';
+}
+
+// 案内のボタン：組の入力を空にして探し直す
+document.getElementById('results').addEventListener('click', (e) => {
+  const r = e.target.closest('[data-relax]');
+  const w = e.target.closest('[data-zero-clear-word]');
+  if (!r && !w) return;
+  const g = RELAX_GROUPS.find((x) => x.id === (w ? 'freeText' : r.getAttribute('data-relax')));
+  if (!g) return;
+  (g.names || []).forEach((n) => document.querySelectorAll('#criteriaForm input[name="' + n + '"]').forEach((el) => { el.checked = false; }));
+  (g.ids || []).forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.type === 'checkbox') el.checked = false; else el.value = '';
+  });
+  if (typeof updateRegionField === 'function') updateRegionField(); // 国を外したら地方の欄も合わせる
+  runSearch();
+});
+// ==== レコメンドの案内（4ツール共通。ここまで）====
 
 // 選んでいる条件の値（カードのタグを並べる順に使う。料理の自由入力で分かった料理も含む）
 function selectedTagValues(criteria) {
@@ -2174,12 +2505,13 @@ function runSearch(keepLimit) {
   document.getElementById('resultsCount').innerHTML = countHtml;
   bar.classList.remove('hidden');
   const backorderHtml = rest > 0 ? '' : backorderSectionHtml(backorderHits.map((e) => renderResultCard(e, selected)).join(''), backorderHits.length);
-  resultsEl.innerHTML = (top.length > 0
+  const guideHtml = zeroGuideHtml(criteria, withCriteria, fullCount); // 0件・全部合う品がないときの案内（2026-12-11）
+  resultsEl.innerHTML = guideHtml + (top.length > 0
     ? top.map((e) => renderResultCard(e, selected)).join('')
       + (rest > 0 ? `<button type="button" id="resultsMoreButton" class="secondary" style="width:100%;">もっと見る（残り${rest}件）</button>` : '')
     : (backorderHits.length > 0
       ? '<p class="muted">店頭の商品には条件に合うものがありませんでした。</p>'
-      : '<p class="muted">条件に合う商品が見つかりませんでした。条件を減らしてお試しください。</p>'))
+      : (guideHtml ? '' : '<p class="muted">条件に合う商品が見つかりませんでした。条件を減らしてお試しください。</p>')))
     + backorderHtml;
   updateDock();
 }

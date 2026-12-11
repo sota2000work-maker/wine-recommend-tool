@@ -2,7 +2,7 @@
 // アプリ本体（HTML/アイコン等）をキャッシュし、オフラインでも起動できるようにする。
 // Apps Script への同期リクエスト（他オリジン）はキャッシュ対象外で、通常通りネットワークに任せる。
 
-const CACHE_NAME = 'wine-tool-vda7bd0a1a4';
+const CACHE_NAME = 'wine-tool-v2109da3c2a';
 const APP_SHELL = [
   './',
   './index.html',
