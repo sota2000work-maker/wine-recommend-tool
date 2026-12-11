@@ -918,7 +918,7 @@ function variantStandardDistance(entry) {
   return ml === null ? Infinity : Math.min(Math.abs(ml - 720), Math.abs(ml - 700));
 }
 // entries は並べ終えた順（一番合う品が先）。返すのは、まとめた後の並び（まとまりは最初の品の位置）。
-// 代表は一番合う品。compareCore で同点なら 720ml・700ml に近い品。各件に variants（ほかの容量の品。容量の小さい順）を付ける
+// 代表は一番合う品。compareCore で同点で、店のおすすめ（isFeatured）も同じなら 720ml・700ml に近い品。各件に variants（ほかの容量の品。容量の小さい順）を付ける
 function groupVolumeVariants(entries) {
   const groups = [];
   const byKey = new Map();
@@ -936,7 +936,8 @@ function groupVolumeVariants(entries) {
     const first = g.members[0];
     let best = first;
     g.members.forEach((m) => {
-      if (m !== best && compareCore(m, first) === 0 && variantStandardDistance(m) < variantStandardDistance(best)) best = m;
+      if (m !== best && compareCore(m, first) === 0 && isFeatured(m.product) === isFeatured(first.product)
+        && variantStandardDistance(m) < variantStandardDistance(best)) best = m;
     });
     const mlOf = (p) => rankNum(variantVolumeMl(productVolumeText(p)), Infinity);
     const variants = g.members.filter((m) => m !== best).map((m) => m.product).sort((a, b) => mlOf(a) - mlOf(b));
@@ -945,6 +946,23 @@ function groupVolumeVariants(entries) {
 }
 
 // ---- フリーワードの当たり方 ----
+// 説明文の当たり判定用のそろえ方。名前などと違い、小さい「ッ」・長音「ー」は消さない
+// （「パック」が「インパクト」「スパークリング」に当たらないように）。消すのは空白と中黒だけ
+function descNormalize(str) {
+  return String(str).normalize('NFKC').toLowerCase()
+    .replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+    .replace(SEARCH_CHAR_RE, (c) => SEARCH_CHAR_MAP[c])
+    .replace(/[・\s]/g, '');
+}
+// 説明文用の言い換え表（SEARCH_VARIANTS を descNormalize の形にしたもの）。説明文の段では、検索語と説明文の両方にかけてから比べる
+const DESC_VARIANT_PAIRS = SEARCH_VARIANTS
+  .map(([from, to]) => [descNormalize(from), descNormalize(to)])
+  .filter(([from, to]) => from && from !== to);
+function descVariantNormalize(str) {
+  let s = descNormalize(str);
+  for (const [from, to] of DESC_VARIANT_PAIRS) s = s.split(from).join(to);
+  return s;
+}
 // 前後の文字を見るための軽いそろえ方（長音・中黒・空白は消さない。normalizeSearchText は消してしまうため）
 function wordNormalize(str) {
   return String(str).normalize('NFKC').toLowerCase()
@@ -988,7 +1006,8 @@ function freeTextTier(product, text) {
     return descs.some((v) => containsAsWord(v, exact.word)) ? 2 : 0;
   }
   if (names.some((v) => normalizeSearchText(v).includes(q))) return 1;
-  return descs.some((v) => normalizeSearchText(v).includes(q)) ? 2 : 0;
+  const dq = descVariantNormalize(String(text || '').trim());
+  return dq && descs.some((v) => descVariantNormalize(v).includes(dq)) ? 2 : 0;
 }
 function matchesFreeText(product, text) { return freeTextTier(product, text) > 0; }
 
@@ -1119,7 +1138,12 @@ function sortEntries(entries, mode) {
 function orderHits(hits, mode) {
   if (mode !== 'priceAsc' && mode !== 'priceDesc') return hits.slice();
   const isFull = (e) => !(e.totalCriteria > 0) || e.score === 1;
-  return sortEntries(hits.filter(isFull), mode).concat(sortEntries(hits.filter((e) => !isFull(e)), mode));
+  // フリーワードの当たり方（名前などが先、説明文だけが後ろ）ごとに、全部合う品 → 一部だけ合う品の順に並べる（2026-12-11）
+  const byTier = (t) => hits.filter((e) => (rankNum(e.textTier, 1) === 2 ? 2 : 1) === t);
+  return [1, 2].reduce((acc, t) => {
+    const part = byTier(t);
+    return acc.concat(sortEntries(part.filter(isFull), mode), sortEntries(part.filter((e) => !isFull(e)), mode));
+  }, []);
 }
 
 // ---------- 4ツール共通：店のおすすめ・確認日（2026-11-29） ----------
@@ -2422,13 +2446,14 @@ function relaxLabel(id, criteria) {
 
 // 0件・全部合う品がないときの案内（2026-12-11）。言葉だけで1品も当たらないときは、扱いのない銘柄かもしれないと伝える。
 // 全部合う品が0件のときは、条件の組を1つずつ外した場合の件数を出す（押すとその組を外して探し直す）
-function zeroGuideHtml(criteria, withCriteria, fullCount) {
+function zeroGuideHtml(criteria, fullCount) {
   const word = String(criteria.freeText || '').trim();
   if (word && !PRODUCTS.some((p) => p.status !== 'discontinued' && matchesFreeText(p, word))) {
     return '<div class="zeroGuide"><p>「' + escapeHtml(word) + '」に当たる商品は登録がありません（当店で扱いのない銘柄かもしれません）。</p>'
       + '<button type="button" class="secondary" data-zero-clear-word>言葉を消して条件で探す</button></div>';
   }
-  if (!withCriteria || fullCount > 0) return '';
+  // 選んでいる組が2つ以上のときだけ出す（言葉には当たるのに絞り込みで全部消えたときも含む）
+  if (fullCount > 0 || RELAX_GROUPS.filter((g) => isCriteriaGroupActive(criteria, g.keys)).length < 2) return '';
   const tips = relaxSuggestions(PRODUCTS, criteria, RELAX_GROUPS);
   if (!tips.length) return '';
   return '<div class="zeroGuide"><p>条件に全部合う商品はありません。1つ外すと：</p>'
@@ -2505,7 +2530,7 @@ function runSearch(keepLimit) {
   document.getElementById('resultsCount').innerHTML = countHtml;
   bar.classList.remove('hidden');
   const backorderHtml = rest > 0 ? '' : backorderSectionHtml(backorderHits.map((e) => renderResultCard(e, selected)).join(''), backorderHits.length);
-  const guideHtml = zeroGuideHtml(criteria, withCriteria, fullCount); // 0件・全部合う品がないときの案内（2026-12-11）
+  const guideHtml = zeroGuideHtml(criteria, fullCount); // 0件・全部合う品がないときの案内（2026-12-11）
   resultsEl.innerHTML = guideHtml + (top.length > 0
     ? top.map((e) => renderResultCard(e, selected)).join('')
       + (rest > 0 ? `<button type="button" id="resultsMoreButton" class="secondary" style="width:100%;">もっと見る（残り${rest}件）</button>` : '')
@@ -2651,7 +2676,12 @@ function renderListResults() {
   const visible = PRODUCTS.filter((p) => !isDiscontinued(p));
   const filtered = listTextFilter(visible, q).filter((p) => !listQuick || listQuickMatch(p, listQuick));
   // 店頭の分と取り寄せ候補（全件）に分け、それぞれの中で並べ替える。取り寄せ候補は常に最後尾
-  const split = splitListEntries(filtered.map((p) => ({ product: p })), document.getElementById('listSort').value);
+  // 名前などで当たった品を先に、説明文だけで当たった品を後ろに。それぞれの中で今の並べ方にする（2026-12-11）
+  const sortMode = document.getElementById('listSort').value;
+  const isDescOnly = (p) => !!q && freeTextTier(p, q) === 2;
+  const nameSplit = splitListEntries(filtered.filter((p) => !isDescOnly(p)).map((p) => ({ product: p })), sortMode);
+  const descSplit = splitListEntries(filtered.filter(isDescOnly).map((p) => ({ product: p })), sortMode);
+  const split = { onShelf: nameSplit.onShelf.concat(descSplit.onShelf), backorder: nameSplit.backorder.concat(descSplit.backorder) };
   const n = split.onShelf.length, b = split.backorder.length;
   document.getElementById('listCount').textContent = b ? `${n}件（ほか取り寄せ候補${b}件）` : `${n}件`;
   document.getElementById('listResults').innerHTML = (n
