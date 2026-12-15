@@ -163,6 +163,7 @@
   #updateBanner { position: fixed; left: 50%; transform: translateX(-50%); top: calc(8px + env(safe-area-inset-top, 0px)); z-index: 60; width: auto; margin: 0; padding: 10px 16px; border: none; border-radius: 999px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,0.25); white-space: nowrap; }
   /* 店のおすすめ・スタッフメモ・確認日（4ツール共通、2026-11-29） */
   .featuredMark { display: inline-block; font-family: -apple-system, "Hiragino Kaku Gothic ProN", sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0; color: #fff; background: var(--accent); border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
+  .sideMark { display: inline-block; font-family: -apple-system, "Hiragino Kaku Gothic ProN", sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0; color: var(--ink-soft); background: transparent; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; margin-right: 6px; vertical-align: 2px; }
   .staffNote { margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); border: 1px dashed var(--border); border-radius: 6px; padding: 5px 8px; }
   .staffNote summary { cursor: pointer; }
   .staffNote > div { white-space: pre-wrap; color: var(--ink); margin-top: 4px; }
@@ -506,6 +507,7 @@ try {
       <label class="admNoteField">対象商品<select id="admNoteTarget"></select></label>
       <label class="admNoteField"><input type="checkbox" id="admFeatured">店のおすすめにする</label>
       <label class="admNoteField">スタッフメモ（お客様向けの説明文には出ません。詳細画面でたたんで表示）<textarea id="admStaffNote" rows="3"></textarea></label>
+      <label class="admNoteField" id="admSideLabelField">札（サングリア・ノンアル・スピリッツなど、本流でない品だけ。カードに小さく出て、同じくらい合う品の中では後ろに並びます。普通の品は空のまま）<input type="text" id="admSideLabel" maxlength="12"></label>
       <label class="admNoteField">確認日（限定・受賞などを確かめた日）<input type="date" id="admCheckedAt"></label>
       <button type="button" id="admCheckedTodayButton" class="secondary">今日の日付を入れる</button>
       <button type="button" id="admNoteButton" class="primary">この内容で保存</button>
@@ -811,16 +813,21 @@ function normalizeSearchText(str) {
 // ==== 並び・容量まとめ・検索の当たり方（4ツール共通。ここから）====
 // 設計書：共通\docs\specs\2026-12-11-ranking-search-fix-design.md（2026-12-11）。4ツールで一字一句同じにする（共通\ranking_sync.test.js）。
 // ツールごとに違うもの（MISS_WEIGHTS・MULTI_TAG_FIELDS・EXACT_TERMS・productVolumeText・nameSearchValues・
-// descriptionSearchValues）は、このブロックのすぐ後ろの「〇〇だけ：並び・検索の表」に置く。
+// descriptionSearchValues・SMALL_VOLUME_MAX_ML・smallVolumeApplies・PROOF_WORDS）は、このブロックのすぐ後ろの「〇〇だけ：並び・検索の表」に置く。
 
 function rankNum(v, d) { return typeof v === 'number' && !Number.isNaN(v) ? v : d; }
 
-// 日替わりの順：商品コード＋日本時間の日付から決まる数（FNV-1a）。同じ日なら誰が使っても同じ順になる
+// 日替わりの順：商品コード＋日本時間の日付から決まる数（FNV-1a）。同じ日なら誰が使っても同じ順になる。
+// 最後によく混ぜる（murmur3 の仕上げ）。FNV-1a のままだと日付の最後の1字しか違わないため、
+// ほぼ同じ順が何日も続いていた（2026-12-13 第2弾の流し直しで判明）
 function dailyRank(code, dayText) {
   const s = String(code) + '|' + String(dayText);
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
-  return h;
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
 }
 
 // 選んだ価格の範囲。価格帯ボタンは帯ごと（上の端は含まない＝open）、ワインの自由入力は1つ（上の端を含む）。価格の条件がなければ []
@@ -854,45 +861,74 @@ function missWeightOf(breakdown) {
   return w;
 }
 
-// 当たった数（選んだ値のうち、その品にあるもの）と狙いの絞れ方（その品の値のうち、選んだものの割合）。
-// 数えるのは、選んだ「複数持てる項目」（MULTI_TAG_FIELDS）だけ
+// 当たった数（選んだ値のうち、その品にあるもの）。数えるのは、選んだ「複数持てる項目」（MULTI_TAG_FIELDS）だけ。
+// 「狙いの絞れ方」（その品の値のうち選んだものの割合）は、説明やタグの豊かな品が損をするのでやめた（2026-12-11 第2弾）
 function tagFit(product, criteria) {
   let hits = 0;
-  let own = 0;
   MULTI_TAG_FIELDS.forEach((f) => {
     const selected = (criteria && criteria[f.key]) || [];
     if (!selected.length) return;
     const values = f.values(product || {}) || [];
-    own += values.length;
     hits += values.filter((v) => selected.includes(v)).length;
   });
-  return { hits, focus: own ? hits / own : 0 };
+  return { hits };
+}
+
+// 札（シートの sideLabel 列。サングリア・ノンアル・スピリッツなど本流でない品）。空白だけなら札なし（2026-12-11 第2弾）
+function sideLabelOf(p) {
+  return p && p.sideLabel !== null && p.sideLabel !== undefined ? String(p.sideLabel).trim() : '';
+}
+
+// 本流かどうか（小さいほど先）：0＝普通の品、1＝小容量（SMALL_VOLUME_MAX_ML 未満で、smallVolumeApplies が真のとき）、2＝札のある品
+function mainTierOf(product, criteria) {
+  if (sideLabelOf(product)) return 2;
+  if (SMALL_VOLUME_MAX_ML > 0 && smallVolumeApplies(criteria || {})) {
+    const ml = variantVolumeMl(productVolumeText(product || {}));
+    if (ml !== null && ml < SMALL_VOLUME_MAX_ML) return 1;
+  }
+  return 0;
+}
+
+// 説明文の裏付け：選んだ料理・飲み方それぞれについて、探す言葉（PROOF_WORDS）のどれかが説明文の欄
+// （descriptionSearchValues）にあれば1つと数える。表にない値は値そのものを探す（2026-12-11 第2弾）
+function textProofCount(product, criteria) {
+  const text = descriptionSearchValues(product || {}).filter(Boolean).join(' ').normalize('NFKC');
+  if (!text) return 0;
+  let n = 0;
+  PROOF_WORDS.forEach((f) => {
+    ((criteria && criteria[f.key]) || []).forEach((v) => {
+      const words = f.words[v] || [v];
+      if (words.some((w) => text.includes(String(w).normalize('NFKC')))) n++;
+    });
+  });
+  return n;
 }
 
 // レコメンドの1件分（scoreProduct の結果に、並びに使う値を足す）。tier はフリーワードの当たり方（1＝名前など、2＝説明文だけ）
 function rankEntry(product, criteria, tier, dayText) {
   const s = scoreProduct(product, criteria);
-  const fit = tagFit(product, criteria);
   return Object.assign({ product }, s, {
     textTier: tier,
     missWeight: missWeightOf(s.breakdown),
     priceGap: s.score < 1 ? priceGap(product, criteria) : 0,
-    tagHits: fit.hits,
-    tagFocus: fit.focus,
+    mainTier: mainTierOf(product, criteria),
+    tagHits: tagFit(product, criteria).hits,
+    textProof: textProofCount(product, criteria),
     daily: dailyRank(product.code, dayText),
   });
 }
 
 // 並びの比べ方（店のおすすめ・日替わりの前まで）：フリーワードの当たり方 → 一致率 → 合った条件の数 →
-// 外れた条件の重さ → 価格のはみ出し → 当たった数 → 狙いの絞れ方
+// 外れた条件の重さ → 価格のはみ出し → 本流かどうか → 当たった数 → 説明文の裏付け（2026-12-11 第2弾）
 function compareCore(a, b) {
   return rankNum(a.textTier, 1) - rankNum(b.textTier, 1)
     || rankNum(b.score, 0) - rankNum(a.score, 0)
     || rankNum(b.matchedCount, 0) - rankNum(a.matchedCount, 0)
     || rankNum(a.missWeight, 0) - rankNum(b.missWeight, 0)
     || rankNum(a.priceGap, 0) - rankNum(b.priceGap, 0)
+    || rankNum(a.mainTier, 0) - rankNum(b.mainTier, 0)
     || rankNum(b.tagHits, 0) - rankNum(a.tagHits, 0)
-    || rankNum(b.tagFocus, 0) - rankNum(a.tagFocus, 0);
+    || rankNum(b.textProof, 0) - rankNum(a.textProof, 0);
 }
 
 // ---- 容量違いをまとめる（レコメンドだけ）。名前から (小)(大) などと容量を除いた形が同じで、容量が違う品を1枚にする ----
@@ -1070,6 +1106,28 @@ const EXACT_TERMS = exactTermTable([
   ...COUNTRIES.filter((c) => c !== 'その他').map((c) => [c, (p) => p.country === c]),
   ...Object.values(REGIONS_BY_COUNTRY).flat().map((r) => [r, (p) => p.region === r]),
 ]);
+// 本流かどうか：500ml 未満（ハーフ・ミニ・缶）は、お客さんが容量を求めていないときだけ同点の後ろへ（2026-12-11 第2弾）。
+// ワインには容量のボタンがないので、フリーワードに容量（○ml・○cl・○L）や「ハーフ」「ミニ」があれば「求めた」とみなす
+const SMALL_VOLUME_MAX_ML = 500;
+function smallVolumeApplies(criteria) {
+  const t = String((criteria && criteria.freeText) || '').normalize('NFKC').toLowerCase();
+  return variantVolumeMl(t) === null && !/ハーフ|ミニ|half|mini/.test(t);
+}
+// 説明文の裏付けで探す言葉（料理ごと。説明文と料理の理由で探す）。
+// 「ラム」だけだと「プラム」に、「鶏」だけだと「雄鶏」に当たるので、ラム肉・鶏肉で探す
+const PROOF_WORDS = [
+  { key: 'pairingTags', words: {
+    '寿司・刺身': ['寿司', '鮨', '刺身'],
+    '和食全般': ['和食'],
+    '前菜・軽い料理': ['前菜', 'おつまみ', 'アペリティフ', '食前酒'],
+    '豚肉・鶏肉': ['豚肉', '鶏肉', '唐揚げ', 'ポーク', 'チキン'],
+    'パスタ・トマト系': ['パスタ', 'トマト', 'ピザ'],
+    '牛肉・赤身肉': ['牛肉', 'ステーキ', '赤身', 'ジビエ', 'ラム肉'],
+    'チーズ': ['チーズ'],
+    '魚介・カルパッチョ': ['魚介', 'カルパッチョ', 'シーフード', '魚料理'],
+    'デザート・甘味': ['デザート', 'スイーツ', 'ケーキ', 'チョコ'],
+  } },
+];
 
 // スプレッドシート由来の真偽値は true（チェックボックス）でも "TRUE"（文字列）でも来うるのでそろえる
 function isTrue(v) {
@@ -2022,6 +2080,8 @@ function confidenceCaution(p) {
 
 // 店のおすすめの印・スタッフメモ・確認日の表示（4ツール共通、2026-11-29）
 function featuredMarkHtml(p) { return isFeatured(p) && !isBackorder(p) ? '<span class="featuredMark">店のおすすめ</span>' : ''; }
+// 札（サングリア・ノンアル・スピリッツなど本流でない品。シートの sideLabel 列）。名前の前に小さく出す（2026-12-11 第2弾）
+function sideMarkHtml(p) { const s = sideLabelOf(p); return s ? '<span class="sideMark">' + escapeHtml(s) + '</span>' : ''; }
 
 // スタッフメモは、お客様に画面を見せても目に入らないよう、たたんで出す（タップで開く）
 function staffNoteHtml(p) {
@@ -2136,6 +2196,7 @@ function fillNoteForm(code) {
   const p = PRODUCTS.find((x) => x.code === code);
   document.getElementById('admFeatured').checked = isFeatured(p);
   document.getElementById('admStaffNote').value = p && p.staffNote ? String(p.staffNote) : '';
+  document.getElementById('admSideLabel').value = sideLabelOf(p);
   document.getElementById('admCheckedAt').value = p ? checkedDateText(p.checkedAt) : '';
 }
 
@@ -2143,6 +2204,7 @@ function fillNoteForm(code) {
 function populateNoteAdmin() {
   const select = document.getElementById('admNoteTarget');
   const selected = select.value;
+  document.getElementById('admSideLabelField').classList.toggle('hidden', !HAS_SIDE_LABEL);
   const featured = PRODUCTS.filter(isFeatured);
   document.getElementById('admFeaturedCount').textContent = featured.length;
   const ordered = featured.concat(PRODUCTS.filter((p) => !isFeatured(p)));
@@ -2185,6 +2247,8 @@ document.getElementById('admNoteButton').addEventListener('click', async () => {
     staffNote: note ? (/^[=+\-@]/.test(note) ? "'" + note : note) : null,
     checkedAt: document.getElementById('admCheckedAt').value || null,
   };
+  const side = document.getElementById('admSideLabel').value.trim();
+  if (HAS_SIDE_LABEL) patch.sideLabel = side ? (/^[=+\-@]/.test(side) ? "'" + side : side) : null;
   const name = (PRODUCTS.find((p) => p.code === code) || {}).name || code;
   const success = await callAppsScript({ action: 'update', code, patch });
   if (!success) return;
@@ -2192,11 +2256,12 @@ document.getElementById('admNoteButton').addEventListener('click', async () => {
   const after = PRODUCTS.find((p) => p.code === code);
   const saved = !!after && isFeatured(after) === (patch.featured === true)
     && (after.staffNote ? String(after.staffNote).trim() : '') === note
-    && checkedDateText(after.checkedAt) === (patch.checkedAt || '');
+    && checkedDateText(after.checkedAt) === (patch.checkedAt || '')
+    && (!HAS_SIDE_LABEL || sideLabelOf(after) === side);
   if (saved) {
     showAdminMsg('「' + escapeHtml(name) + '」の店のおすすめ・メモ・確認日を保存しました', true);
   } else {
-    showAdminMsg('保存した内容がシートから読み戻せませんでした。シートの1行目に featured・staffNote・checkedAt の見出しがあるか確認してください', false);
+    showAdminMsg('保存した内容がシートから読み戻せませんでした。シートの1行目に featured・staffNote・checkedAt' + (HAS_SIDE_LABEL ? '・sideLabel' : '') + ' の見出しがあるか確認してください', false);
   }
   fillNoteForm(code);
 });
@@ -2245,6 +2310,9 @@ function parsePriceInput(id) {
 }
 
 // ---------- ツールごとに違う部分（ワイン） ----------
+
+// 札（sideLabel 列）を持つか（2026-12-11 第2弾）。ウイスキーは持たない（管理タブの札の欄を隠す）
+const HAS_SIDE_LABEL = true;
 
 // 確証度の表示で「どの情報が未確認か」の名前（confidenceCaution が使う）
 const CONFIDENCE_FIELDS = [['nameConfidence', '商品名'], ['attributeConfidence', '産地・品種などの項目'], ['highlightConfidence', '説明文', true]];
@@ -2400,7 +2468,7 @@ function productCardHtml(p, opts) {
   return `
     <div class="card pcard${hasThumb(p) ? '' : ' noimg'}${extraClass ? ' ' + extraClass : ''}" data-code="${escapeHtml(p.code)}">
       ${thumbHtml(p)}
-      <h3 class="pcName">${isBackorder(p) ? '<span class="backorderMark">店頭になし</span>' : ''}${featuredMarkHtml(p)}${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
+      <h3 class="pcName">${isBackorder(p) ? '<span class="backorderMark">店頭になし</span>' : ''}${featuredMarkHtml(p)}${sideMarkHtml(p)}${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
       <div class="pcPrice">${escapeHtml(priceText(p))}</div>
       <div class="pcMeta"><span class="pcOrigin">${escapeHtml(cardOriginText(p))}</span>${spec ? `<span class="pcSpec">${escapeHtml(spec)}</span>` : ''}</div>
       ${cardScaleHtml(p)}
@@ -2867,7 +2935,7 @@ function openDetail(code) {
     .map(([tag, reason]) => `<div class="reason"><b>${escapeHtml(tag)}</b>：${escapeHtml(reason)}</div>`).join('');
   document.getElementById('detailContent').innerHTML = `
     ${thumbHtml(p)}
-    <h2>${featuredMarkHtml(p)}${swatchesHtml(p)}${escapeHtml(p.name)}</h2>
+    <h2>${featuredMarkHtml(p)}${sideMarkHtml(p)}${swatchesHtml(p)}${escapeHtml(p.name)}</h2>
     <div style="overflow:hidden;">${compareButtonHtml(p)}</div>
     <div class="muted">${escapeHtml(p.producer) || ''}</div>
     ${metaLineHtml(p)}
