@@ -771,6 +771,7 @@ const SEARCH_VARIANTS = [
   ['ピノ・ノアール', 'ピノ・ノワール'],
   ['イヤ', 'イア'],         // ナイヤガラ → ナイアガラ
   ['カルム', 'カルメ'],     // カルムネール → カルメネール
+  ['シラーズ', 'シラー'],   // オーストラリアなどの呼び方。品種の欄は「シラー」にそろえてある（2026-12-19）
   ['一升瓶', '1800ml'],           // 容量の言い方（2026-12-11）
   ['一升', '1800ml'],
   ['四合瓶', '720ml'],
@@ -904,11 +905,13 @@ function textProofCount(product, criteria) {
   return n;
 }
 
-// レコメンドの1件分（scoreProduct の結果に、並びに使う値を足す）。tier はフリーワードの当たり方（1＝名前など、2＝説明文だけ）
+// レコメンドの1件分（scoreProduct の結果に、並びに使う値を足す）。tier はフリーワードの当たり方（1＝名前など、2＝説明文だけ）。
+// textHit は 2 のときに添える言葉（「説明文に一致」など。2026-12-19）
 function rankEntry(product, criteria, tier, dayText) {
   const s = scoreProduct(product, criteria);
   return Object.assign({ product }, s, {
     textTier: tier,
+    textHit: tier === 2 ? textHitLabel(product, criteria && criteria.freeText) : '',
     missWeight: missWeightOf(s.breakdown),
     priceGap: s.score < 1 ? priceGap(product, criteria) : 0,
     mainTier: mainTierOf(product, criteria),
@@ -1026,14 +1029,27 @@ function exactTermTable(list) {
   });
   return table;
 }
+// 「25度」「15.5度」のような度数の言葉なら、その数（小数を書いたかどうかも）。ほかは null
+function degreeQuery(q) {
+  const m = /^(\d+(?:\.\d+)?)度$/.exec(q);
+  return m ? { value: Number(m[1]), exact: m[1].includes('.') } : null;
+}
 // フリーワードの当たり方：0＝当たらない、1＝名前などで当たった（言葉なしも1）、2＝説明文だけで当たった。
+// 度数の言葉（「25度」）は、度数の欄（abvOf）に数がある品なら度数の欄だけで見る。小数は切り捨てて比べる（15.8度は「15度」）。
+// 説明文の「氷点下20度」などに当てないため（2026-12-19）。度数の欄がない・空の品は今までどおり。
+// 名前・説明文の欄（nameSearchValues・descriptionSearchValues）には、そろえた検索語 q も渡す（ワインの「甲州」で使う。2026-12-19）。
 // 決まった名前とぴったり同じ言葉は、その項目の値か、名前・説明文の「前後がカタカナでない位置」で探す
 function freeTextTier(product, text) {
   const q = normalizeSearchText(String(text || '').trim());
   if (!q) return 1;
   const p = product || {};
-  const names = nameSearchValues(p).filter(Boolean).map(String);
-  const descs = descriptionSearchValues(p).filter(Boolean).map(String);
+  const deg = degreeQuery(q);
+  const abv = deg ? abvOf(p) : null;
+  if (deg && typeof abv === 'number' && Number.isFinite(abv)) {
+    return (deg.exact ? abv === deg.value : Math.floor(abv) === deg.value) ? 1 : 0;
+  }
+  const names = nameSearchValues(p, q).filter(Boolean).map(String);
+  const descs = descriptionSearchValues(p, q).filter(Boolean).map(String);
   const exact = Object.prototype.hasOwnProperty.call(EXACT_TERMS, q) ? EXACT_TERMS[q] : null;
   if (exact) {
     if (exact.field && exact.field(p)) return 1;
@@ -1046,6 +1062,13 @@ function freeTextTier(product, text) {
   return dq && descs.some((v) => descVariantNormalize(v).includes(dq)) ? 2 : 0;
 }
 function matchesFreeText(product, text) { return freeTextTier(product, text) > 0; }
+// 説明文だけで当たった品（freeTextTier が 2）に添える言葉。説明文（検索語なしの descriptionSearchValues）にあれば「説明文に一致」、
+// なければ、ツールの表で説明文の側に回した欄で当たったもの（ワインの「甲州」で住所の「甲州市」だけ）なので「産地に一致」（2026-12-19）
+function textHitLabel(product, text) {
+  const dq = descVariantNormalize(String(text || '').trim());
+  const descs = descriptionSearchValues(product || {}).filter(Boolean).map(String);
+  return !dq || descs.some((v) => descVariantNormalize(v).includes(dq)) ? '説明文に一致' : '産地に一致';
+}
 
 // ---- 全部合う品がないときの案内：条件の組を1つずつ外したときの数 ----
 function clearCriteriaKeys(criteria, keys) {
@@ -1095,11 +1118,18 @@ const MULTI_TAG_FIELDS = [
   { key: 'varieties', values: (p) => p.varieties || [] },
 ];
 function productVolumeText(p) { return (p && p.size) || ''; }
-function nameSearchValues(p) { return [p.name, p.producer, p.country, p.region, ...(p.varieties || []), p.size]; }
-function descriptionSearchValues(p) {
-  const reasons = p.pairingReasons && typeof p.pairingReasons === 'object' ? Object.values(p.pairingReasons) : [p.pairingReasons];
-  return [p.trivia, ...reasons];
+// 品種と同じ名前の地名。この言葉で探したときは、産地の欄だけで当たった品を説明文の段（後ろ）に回す
+// （「甲州」で甲州市のメルローなどが甲州ぶどうと同じ段に並ばないように。全品種で調べて当てはまるのは甲州だけ。2026-12-19）
+const VARIETY_PLACE_WORDS = ['甲州'].map((w) => normalizeSearchText(w));
+function isVarietyPlaceWord(q) { return !!q && VARIETY_PLACE_WORDS.includes(q); }
+function nameSearchValues(p, q) {
+  return [p.name, p.producer, p.country, isVarietyPlaceWord(q) ? null : p.region, ...(p.varieties || []), p.size];
 }
+function descriptionSearchValues(p, q) {
+  const reasons = p.pairingReasons && typeof p.pairingReasons === 'object' ? Object.values(p.pairingReasons) : [p.pairingReasons];
+  return [p.trivia, ...reasons, isVarietyPlaceWord(q) ? p.region : null];
+}
+function abvOf() { return null; } // 度数の欄がないので「13度」は名前・説明文で探す（2026-12-19）
 // 品種は入れない（「シラー」と「シラーズ」のように前後の文字で外れる品が出るため。品種は今までどおり部分一致）
 const EXACT_TERMS = exactTermTable([
   ...COLORS.map((c) => [c, (p) => p.color === c]),
@@ -2487,9 +2517,10 @@ function productCardHtml(p, opts) {
 
 // 一致度の印は「一部だけ合う」商品にだけ出す（全部合う商品は件数の見出しで分かる。2026-12-06）。
 // フリーワードだけの検索（条件の数0）では出さない。説明文だけで当たった品には「説明文に一致」を添える（2026-12-11）
+// 添える言葉は entry.textHit（ワインの「甲州」で住所だけで当たった品は「産地に一致」。2026-12-19）
 function renderResultCard(entry, selected) {
   const badge = (entry.totalCriteria > 0 && entry.score < 1 ? `<span class="match">一致度 ${Math.round(entry.score * 100)}%</span>` : '')
-    + (entry.textTier === 2 ? '<span class="match textHit">説明文に一致</span>' : '');
+    + (entry.textTier === 2 ? `<span class="match textHit">${entry.textHit || '説明文に一致'}</span>` : '');
   return productCardHtml(entry.product, { badge, selected, extra: (cardReasonHtml(entry) || '') + variantsLineHtml(entry) });
 }
 
