@@ -1240,8 +1240,11 @@ function orderHits(hits, mode) {
 function isFeatured(p) { return !!p && (p.featured === true || String(p.featured).toLowerCase() === 'true'); }
 
 // 結果の並び（2026-12-11）：compareCore（並び・容量まとめの共通ブロック）→ 店のおすすめ → 日替わり
+// 店のおすすめで先に出すのは、条件に全部合う品で、名前などで当たった品だけ（一部だけ合う品・説明文だけの当たりの中では先に出さない。2026-12-20 第3弾）
+// 条件を1つも選ばない（フリーワードだけ）ときは全部合う扱い（isFull と同じ考え方）
+function featuredFirst(e) { const full = (e && e.totalCriteria === 0) || rankNum(e && e.score, 0) === 1; return isFeatured(e && e.product) && full && rankNum(e.textTier, 1) === 1 ? 1 : 0; }
 function compareScored(a, b) {
-  return compareCore(a, b) || isFeatured(b.product) - isFeatured(a.product) || rankNum(a.daily, 0) - rankNum(b.daily, 0);
+  return compareCore(a, b) || featuredFirst(b) - featuredFirst(a) || rankNum(a.daily, 0) - rankNum(b.daily, 0);
 }
 
 // 時期が変わると古くなる記述（限定・受賞・販売量No.1・〇年連続・唯一・新商品・リニューアル・〇年ヴィンテージ）。
