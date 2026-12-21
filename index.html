@@ -101,6 +101,11 @@
   .overlay.hidden { display: none; }
   .sheet { background: var(--paper); width: 100%; max-height: 85vh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 18px; box-shadow: 0 -4px 20px rgba(0,0,0,0.15); }
   .sheet .closeBtn { width: 100%; margin-top: 12px; }
+  /* 板（詳細・比べる・用語）の上の ×：スクロールしても上に残る。板の外の暗い所のタップでも閉じる（2026-12-21） */
+  .overlay { cursor: pointer; }
+  .sheet { cursor: auto; padding-top: 0; }
+  .sheetTop { position: sticky; top: 0; z-index: 3; display: flex; justify-content: flex-end; margin: 0 -18px 4px; padding: 8px 10px 0; background: var(--paper); }
+  .sheet .sheetX { width: 40px; height: 40px; margin: 0; padding: 0; border-radius: 50%; font-size: 24px; line-height: 1; }
   #adminGate { margin-bottom: 12px; }
   #adminBody { display: none; }
   .msg { padding: 9px 11px; border-radius: 8px; margin: 8px 0; font-size: 14px; }
@@ -546,6 +551,7 @@ try {
 
 <div id="glossaryOverlay" class="overlay hidden">
   <div class="sheet">
+    <div class="sheetTop"><button type="button" id="glossaryXButton" class="secondary sheetX" aria-label="閉じる">×</button></div>
     <div id="glossaryContent"></div>
     <button type="button" id="glossaryCloseButton" class="secondary closeBtn">閉じる</button>
   </div>
@@ -553,6 +559,7 @@ try {
 
 <div id="compareOverlay" class="overlay hidden">
   <div class="sheet cmpSheet">
+    <div class="sheetTop"><button type="button" id="compareXButton" class="secondary sheetX" aria-label="閉じる">×</button></div>
     <h2 style="margin-top:0;">比べる</h2>
     <div id="compareContent"></div>
     <button type="button" id="compareCloseButton" class="secondary closeBtn">閉じる</button>
@@ -564,6 +571,7 @@ try {
 </div>
 <div id="detailOverlay" class="overlay hidden">
   <div class="sheet">
+    <div class="sheetTop"><button type="button" id="detailXButton" class="secondary sheetX" aria-label="閉じる">×</button></div>
     <div id="detailContent"></div>
     <button type="button" id="detailCloseButton" class="secondary closeBtn">閉じる</button>
   </div>
@@ -3013,6 +3021,15 @@ function openDetail(code) {
 
 document.getElementById('detailCloseButton').addEventListener('click', () => {
   document.getElementById('detailOverlay').classList.add('hidden');
+});
+
+// 4ツール共通：板（詳細・比べる・用語）は、上の × と、板の外の暗い所のタップでも閉じる（2026-12-21）。
+// どちらも下の「閉じる」を押したのと同じ動きにする（統合版は詳細に hidden が付いたのを見て予算の画面に戻るため）
+['detail', 'compare', 'glossary'].forEach((name) => {
+  const overlay = document.getElementById(name + 'Overlay');
+  const closeButton = document.getElementById(name + 'CloseButton');
+  document.getElementById(name + 'XButton').addEventListener('click', () => closeButton.click());
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeButton.click(); });
 });
 
 // ---------- 管理タブ ----------
