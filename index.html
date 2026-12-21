@@ -162,6 +162,9 @@
   .cautionSoft { color: var(--ink-soft); font-size: 11px; margin-top: 4px; }
   #updateBanner { position: fixed; left: 50%; transform: translateX(-50%); top: calc(8px + env(safe-area-inset-top, 0px)); z-index: 60; width: auto; margin: 0; padding: 10px 16px; border: none; border-radius: 999px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,0.25); white-space: nowrap; }
   /* 店のおすすめ・スタッフメモ・確認日（4ツール共通、2026-11-29） */
+  .featuredPick { margin: 0 0 14px; padding: 8px 8px 2px; border: 2px solid var(--accent); border-radius: 12px; }
+  .featuredPickHead { margin: 0 0 6px; font-weight: 700; color: var(--accent); font-size: 14px; }
+  .featuredPickHead small { display: block; margin-top: 2px; font-weight: normal; font-size: 12px; color: var(--ink-soft); }
   .featuredMark { display: inline-block; font-family: -apple-system, "Hiragino Kaku Gothic ProN", sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0; color: #fff; background: var(--accent); border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
   .sideMark { display: inline-block; font-family: -apple-system, "Hiragino Kaku Gothic ProN", sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0; color: var(--ink-soft); background: transparent; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; margin-right: 6px; vertical-align: 2px; }
   .staffNote { margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); border: 1px dashed var(--border); border-radius: 6px; padding: 5px 8px; }
@@ -503,7 +506,7 @@ try {
 
     <fieldset>
       <legend>店のおすすめ・スタッフメモ・確認日</legend>
-      <p class="muted">店のおすすめ：いま <b id="admFeaturedCount">0</b> 品。条件の一致度が同じとき、先に表示されます（カードに「店のおすすめ」の印が付きます）。</p>
+      <p class="muted">店のおすすめ：いま <b id="admFeaturedCount">0</b> 品。条件に全部合うとき、結果の上の「店のおすすめ」の枠に1品だけ出ます（一覧の並びは変わりません。カードにも「店のおすすめ」の印が付きます）。</p>
       <label class="admNoteField">対象商品<select id="admNoteTarget"></select></label>
       <label class="admNoteField"><input type="checkbox" id="admFeatured">店のおすすめにする</label>
       <label class="admNoteField">スタッフメモ（お客様向けの説明文には出ません。詳細画面でたたんで表示）<textarea id="admStaffNote" rows="3"></textarea></label>
@@ -957,7 +960,8 @@ function variantStandardDistance(entry) {
   return ml === null ? Infinity : Math.min(Math.abs(ml - 720), Math.abs(ml - 700));
 }
 // entries は並べ終えた順（一番合う品が先）。返すのは、まとめた後の並び（まとまりは最初の品の位置）。
-// 代表は一番合う品。compareCore で同点で、店のおすすめ（isFeatured）も同じなら 720ml・700ml に近い品。各件に variants（ほかの容量の品。容量の小さい順）を付ける
+// 代表は一番合う品。compareCore で同点なら、店のおすすめ（isFeatured）の品、それも同じなら 720ml・700ml に近い品。各件に variants（ほかの容量の品。容量の小さい順）を付ける
+// （2026-12-21：一覧を印で動かさなくなったので、おすすめの品が後ろにあっても代表にする。店のおすすめの枠が選べるように）
 function groupVolumeVariants(entries) {
   const groups = [];
   const byKey = new Map();
@@ -974,9 +978,9 @@ function groupVolumeVariants(entries) {
   return groups.map((g) => {
     const first = g.members[0];
     let best = first;
+    const better = (m, b) => (isFeatured(m.product) !== isFeatured(b.product) ? isFeatured(m.product) : variantStandardDistance(m) < variantStandardDistance(b));
     g.members.forEach((m) => {
-      if (m !== best && compareCore(m, first) === 0 && isFeatured(m.product) === isFeatured(first.product)
-        && variantStandardDistance(m) < variantStandardDistance(best)) best = m;
+      if (m !== best && compareCore(m, first) === 0 && better(m, best)) best = m;
     });
     const mlOf = (p) => rankNum(variantVolumeMl(productVolumeText(p)), Infinity);
     const variants = g.members.filter((m) => m !== best).map((m) => m.product).sort((a, b) => mlOf(a) - mlOf(b));
@@ -1195,7 +1199,7 @@ function rankProducts(products, criteria, topN, opts) {
     const tier = freeTextTier(p, criteria.freeText);
     if (tier > 0) out.push(rankEntry(p, criteria, tier, day));
   });
-  out.sort(compareScored); // 並べ方は共通ブロックの compareCore と、店のおすすめ・日替わり（compareScored）
+  out.sort(compareScored); // 並べ方は共通ブロックの compareCore と日替わり（compareScored）。店のおすすめでは動かさない
   return out.slice(0, topN);
 }
 
@@ -1239,12 +1243,18 @@ function orderHits(hits, mode) {
 // 店のおすすめ（シートの featured 列）。TRUE（真偽値）でも "true"（文字）でも印とみなす
 function isFeatured(p) { return !!p && (p.featured === true || String(p.featured).toLowerCase() === 'true'); }
 
-// 結果の並び（2026-12-11）：compareCore（並び・容量まとめの共通ブロック）→ 店のおすすめ → 日替わり
-// 店のおすすめで先に出すのは、条件に全部合う品で、名前などで当たった品だけ（一部だけ合う品・説明文だけの当たりの中では先に出さない。2026-12-20 第3弾）
+// 結果の並び（2026-12-11）：compareCore（並び・容量まとめの共通ブロック）→ 日替わり。店のおすすめは並びとは別の枠（2026-12-21）
+// 店のおすすめの枠に出せるのは、条件に全部合う品で、名前などで当たった品だけ（一部だけ合う品・説明文だけの当たりは出さない。2026-12-20 第3弾）
 // 条件を1つも選ばない（フリーワードだけ）ときは全部合う扱い（isFull と同じ考え方）
 function featuredFirst(e) { const full = (e && e.totalCriteria === 0) || rankNum(e && e.score, 0) === 1; return isFeatured(e && e.product) && full && rankNum(e.textTier, 1) === 1 ? 1 : 0; }
+// 一覧の並びは compareCore → 日替わりだけ。店のおすすめでは動かさない（2026-12-21 設計書 共通\docs\specs\2026-12-21-featured-pick-design.md）
+// （第3弾で印の品を先に出したら、定番が上位を埋めて個性のある品が押し出された。名前で探しても印の品が先に来るねじれもあった）
 function compareScored(a, b) {
-  return compareCore(a, b) || featuredFirst(b) - featuredFirst(a) || rankNum(a.daily, 0) - rankNum(b.daily, 0);
+  return compareCore(a, b) || rankNum(a.daily, 0) - rankNum(b.daily, 0);
+}
+// 一覧の上の「店のおすすめ」の枠に出す1品：並びの中で最初の featuredFirst の品。なければ null
+function pickFeatured(entries) {
+  return (entries || []).find((e) => featuredFirst(e) === 1) || null;
 }
 
 // 時期が変わると古くなる記述（限定・受賞・販売量No.1・〇年連続・唯一・新商品・リニューアル・〇年ヴィンテージ）。
@@ -2527,6 +2537,15 @@ function renderResultCard(entry, selected) {
   return productCardHtml(entry.product, { badge, selected, extra: (cardReasonHtml(entry) || '') + variantsLineHtml(entry) });
 }
 
+// 一覧の上の「店のおすすめ」の枠（2026-12-21）。一覧は印で動かさず、条件に全部合って名前などで当たった印の品を1品だけ別に出す。
+// 枠の品も一覧の合う位置にそのまま残す（「全部合う N件」の数と合わせるため）。当てはまる品がなければ出さない
+function featuredPickHtml(entries, selected) {
+  const e = pickFeatured(entries);
+  if (!e) return '';
+  return '<div class="featuredPick"><p class="featuredPickHead">店のおすすめ<small>条件に合う品から1品。下の一覧にも入っています</small></p>'
+    + renderResultCard(e, selected) + '</div>';
+}
+
 // 容量違いをまとめた品の「ほかの容量」（文字だけ。押すとカードと同じく詳細が開く）
 function variantsLineHtml(entry) {
   const vs = (entry && entry.variants) || [];
@@ -2634,7 +2653,7 @@ function runSearch(keepLimit) {
   const backorderHtml = rest > 0 ? '' : backorderSectionHtml(backorderHits.map((e) => renderResultCard(e, selected)).join(''), backorderHits.length);
   const guideHtml = zeroGuideHtml(criteria, fullCount); // 0件・全部合う品がないときの案内（2026-12-11）
   resultsEl.innerHTML = guideHtml + (top.length > 0
-    ? top.map((e) => renderResultCard(e, selected)).join('')
+    ? featuredPickHtml(ordered, selected) + top.map((e) => renderResultCard(e, selected)).join('')
       + (rest > 0 ? `<button type="button" id="resultsMoreButton" class="secondary" style="width:100%;">もっと見る（残り${rest}件）</button>` : '')
     : (backorderHits.length > 0
       ? '<p class="muted">店頭の商品には条件に合うものがありませんでした。</p>'
@@ -3195,6 +3214,112 @@ const LEARN_SECTIONS = [
         term: '産地・地方の読み方の基本',
         body: '「国」の下に「地方（例：ボルドー、トスカーナ）」があり、同じ国でも地方によって気候や土壌が異なるため味わいの傾向も変わる。産地名だけでも、ある程度どんな味わいかの見当をつけられる。',
         talk: '同じ品種でも産地によって味わいが変わるので、飲み比べも楽しいですよ。',
+      },
+    ],
+  },
+  // 格付け・オレンジワイン（2026-12-20 追加。出典は 共通\review_learn_20261220\sources.md）
+  {
+    title: '格付け（DOC・AOCなど）',
+    items: [
+      {
+        term: '格付けとは（まず押さえること）',
+        body: 'ヨーロッパのワインのラベルにあるDOC・AOCなどは、国が決めた「産地の名前を名乗るためのルール」を守ったしるし。ルールは産地ごとに、ぶどうを育てる場所・使える品種・収穫量の上限・熟成の期間などを決めている。EUでは大きく3段階に分かれ、いちばん厳しい「原産地呼称（PDO）」はぶどうを100%その産地で育て、その産地で造る。次の「地理的表示（PGI）」はぶどうの85%以上がその産地のもの。その下が産地を名乗らないワイン（フランスのヴァン・ド・フランス、イタリアのヴィーノなど）。国ごとに呼び名が違うだけで、仕組みは同じ（ルーマニアのDOC「レカシュ」なども同じ仕組み）。注意したいのは、格付けは「決まりを守った証」で「おいしさの順位」ではないこと。決まりにしばられず自由に造るため、あえて下の区分で出す造り手もいる（例：このツールのカナヤはIGTだが、アマローネのようにリッチな味わい）。',
+        table: {
+          head: ['国', '原産地呼称', '地理的表示'],
+          rows: [
+            ['EU共通', 'PDO（AOP・DOPなど）', 'PGI（IGPなど）'],
+            ['フランス', 'AOC（AOP）', 'IGP'],
+            ['イタリア', 'DOCG・DOC', 'IGT（IGP）'],
+            ['スペイン', 'DO・DOCa など', 'ビノ・デ・ラ・ティエラ'],
+            ['ドイツ', 'プレディカーツヴァイン、クヴァリテーツヴァイン', 'ラントヴァイン'],
+          ],
+        },
+        talk: 'DOCやAOCは、産地の決まりを守って造られたしるしです。格付けが上ほど決まりは厳しくなりますが、普段のお食事には手頃な格付けのワインもおいしいですよ。',
+      },
+      {
+        term: 'イタリア：DOCG・DOC・IGT',
+        body: 'イタリアは上からDOCG、DOC、IGT、ヴィーノの順。DOCGとDOCがEUの原産地呼称（DOP）、IGTが地理的表示（IGP）にあたり、ラベルにDOP・IGPと書かれることもある。DOCGは、DOCとして7年以上の実績があり、特に品質が高いと認められた産地だけがなれる一番上の格で、決まりもDOCより厳しい。DOCGの瓶の首には、国の証紙（帯状のシール）を巻く決まりがある（DOCは証紙かロット番号での管理かを選べる）。産地名の後ろに付く言葉にも、下の表のような決まりがある。',
+        table: {
+          head: ['ラベルの言葉', '意味', 'このツールの例'],
+          rows: [
+            ['クラッシコ（Classico）', 'その産地の中で、昔からの中心地区のもの', 'キャンティ・クラッシコ、ソアーヴェ・クラッシコ'],
+            ['リゼルヴァ（Riserva）', '長く熟成させたもの。最低でも赤は2年、白は1年（産地の決まりでさらに長いことも）', 'オピ モンテプルチャーノ、アリアニコ・デル・ヴルトゥレ'],
+            ['スペリオーレ（Superiore）', '収穫量を減らし、ぶどうの熟度（見込みのアルコール度数）も高めにするなど、決まりを厳しくしたもの', 'バルベーラ・ダスティ・スペリオーレ'],
+          ],
+        },
+        talk: '「クラッシコ」は、その産地の中でも昔からの中心地区で造られたワインのしるしです。',
+      },
+      {
+        term: 'フランス：AOC（AOP）・IGP・ヴァン・ド・フランス',
+        body: 'フランスは上からAOC、IGP、ヴァン・ド・フランスの3つ。AOCはEUの呼び名ではAOPで、ワインはどちらを書いてもよい。IGPでよく見かけるのが南フランスの「ペイ・ドック（Pays d’Oc）」で、品種名を大きく書いた手頃なワインが多い。ヴァン・ド・フランスは2009年にできた産地を名乗らない区分で、フランスのぶどうであればよく、品種名や収穫年も書ける。AOCの中では、名乗る場所が狭いほど決まりが厳しく格が上がるのが基本で、代表はブルゴーニュ（下の表）。ボジョレーにも、ボジョレー、ボジョレー・ヴィラージュの上に、モルゴンなど村の名前を名乗る10の「クリュ・ボジョレー」がある。ボルドーには、メドックのクリュ・ブルジョワのように、シャトー（造り手）ごとの格付けもある。',
+        table: {
+          head: ['ブルゴーニュの段階', '名乗る範囲（AOCの数）'],
+          rows: [
+            ['地方名（レジョナル）', 'ブルゴーニュ全体など広い範囲（7）'],
+            ['村名（ヴィラージュ）', 'シャブリなど1つの村（44）'],
+            ['プルミエ・クリュ（1級畑）', '村の中の決められた区画（例：シャブリ プルミエ・クリュ コート・ド・ジュアン）'],
+            ['グラン・クリュ（特級畑）', '特に名高い区画（33）'],
+          ],
+        },
+        talk: 'ブルゴーニュは、地方名・村名・1級畑・特級畑と、名乗る場所が狭いほど格が上がります。',
+      },
+      {
+        term: 'スペイン：DO・DOCaと熟成の表示（クリアンサ・レセルバ）',
+        body: 'スペインの原産地呼称（DOP）には、DO（原産地呼称）、DOとして10年以上の実績があるDOCa（特選原産地呼称。リオハなど）、単一の地所の名前を名乗るビノ・デ・パゴなどがあり、地理的表示（IGP）にあたるのがビノ・デ・ラ・ティエラ。このツールのファウスティーノ セブンはDOCaリオハ。スペインで覚えておきたいのは熟成期間の表示で、クリアンサ→レセルバ→グラン・レセルバの順に長く熟成させてから出荷している。下の表は法律で決まった最低期間で、産地によってはさらに長く決めている（リオハの赤はクリアンサでも樽で1年以上）。カバ（スパークリング）は別の決まりで、瓶の中で寝かせる期間がカバ・デ・グアルダ9か月以上、カバ・レセルバ18か月以上、カバ・グラン・レセルバ30か月以上。',
+        table: {
+          head: ['表示', '赤ワイン', '白・ロゼ'],
+          rows: [
+            ['クリアンサ', '2年以上（うち樽で6か月以上）', '1年半以上（うち樽で6か月以上）'],
+            ['レセルバ', '3年以上（うち樽で1年以上）', '2年以上（うち樽で6か月以上）'],
+            ['グラン・レセルバ', '5年以上（うち樽で1年半以上）', '4年以上（うち樽で6か月以上）'],
+          ],
+        },
+        talk: 'スペインのワインは、クリアンサ、レセルバ、グラン・レセルバと名前が上がるほど、長く熟成させてから出荷されています。',
+      },
+      {
+        term: 'ドイツ：カビネット・シュペートレーゼなど',
+        body: 'ドイツは上から、プレディカーツヴァイン、クヴァリテーツヴァイン（ラベルではQbAとも）、ラントヴァイン（ぶどうの85%以上がその地域）、ドイチャー・ヴァインの順。クヴァリテーツヴァインとプレディカーツヴァインは、13ある決められた産地のぶどうだけで造り、公的な品質検査を受ける。プレディカーツヴァインは、収穫したときのぶどうの熟し具合（糖度）で6段階に分かれ、発酵前に糖分を足すこと（補糖）が認められない。気をつけたいのは、この段階が「ぶどうの熟し具合」で、できあがったワインの甘さではないこと。カビネットやシュペートレーゼにも辛口があり、甘さはラベルの「trocken（トロッケン＝辛口）」「halbtrocken（ハルプトロッケン＝やや辛口）」などで見分ける。表の「貴腐」は、ボトリティス菌の働きで水分が抜け、甘さが凝縮したぶどうのこと。',
+        table: {
+          head: ['段階', 'ぶどう', 'ひとこと'],
+          rows: [
+            ['カビネット', '熟したぶどう', '軽やかで、アルコールは低め'],
+            ['シュペートレーゼ', '遅めに収穫した完熟ぶどう', '上品で、果実味が豊か'],
+            ['アウスレーゼ', '完熟または貴腐のぶどう', '濃厚。甘口のことが多い'],
+            ['ベーレンアウスレーゼ', '貴腐か熟しきった粒を手で摘む', 'デザートワインの甘口'],
+            ['アイスヴァイン', '木の上で凍ったぶどう（マイナス7℃以下）', '凍ったまま摘んで搾る。甘口'],
+            ['トロッケンベーレンアウスレーゼ', '干しぶどうのように縮んだ貴腐の粒を手で摘む', 'いちばん甘く、はちみつのよう'],
+          ],
+        },
+        talk: 'ドイツの「カビネット」「シュペートレーゼ」はぶどうの熟し具合の格付けなので、甘さはラベルの「トロッケン（辛口）」などで確かめます。',
+      },
+      {
+        term: '日本：日本ワインとGI',
+        body: '日本では2018年10月30日から表示のルールが変わり、国内で造ったワインのうち、国内で収穫したぶどうだけを使ったものが「日本ワイン」と表示できる。輸入した濃縮果汁や輸入ワインを原料に使ったものは、「濃縮果汁使用」「輸入ワイン使用」などと書く決まり。産地名（例「長野」）を書けるのは日本ワインだけで、その土地で収穫したぶどうを85%以上使った場合（造った場所が別なら「長野県産ぶどう使用」のように書く）。品種名・収穫年も、それぞれ85%以上で書ける。さらに、国が産地の名前を守るGI（地理的表示）があり、ワインでは山梨（2013年）、北海道（2018年）、山形・大阪・長野（2021年）の5つ。GIを名乗るには、産地ごとに決めた原料や製法の基準を満たす必要がある。',
+        talk: 'こちらは日本で育ったぶどうだけで造った「日本ワイン」です。',
+      },
+    ],
+  },
+  {
+    title: 'オレンジワイン',
+    items: [
+      {
+        term: 'オレンジワインとは',
+        body: '果物のオレンジは使っていない。白ぶどうを、赤ワインと同じように果皮や種ごと漬け込んで発酵させた、白ワインの仲間。果皮の色や渋み（タンニン）が溶け出して、オレンジ〜琥珀色になる。英語では「アンバー（琥珀色の）ワイン」「スキンコンタクト（果皮と接触させた）ワイン」とも呼ばれる。もとはジョージア（旧グルジア）で昔から続く造り方で、「クヴェヴリ」という卵形の素焼きの甕を土に埋め、ぶどうを果皮や種ごと発酵させる（ユネスコ無形文化遺産、2013年）。1990年代からイタリア北東部やスロベニアの造り手が取り入れて世界に広がり、「オレンジワイン」という呼び名は2004年にイギリスの輸入業者が使い始めたとされる。国際ぶどう・ぶどう酒機構（OIV）は2020年に「白ぶどうだけを使い、果皮などと1か月以上漬け込んだ白ワイン」として定義したが、日本の表示の決まりはなく、漬け込む期間も造り手によってさまざま。なお、ふつうの白ワインでも、搾る前に数時間ほど果皮と漬けて香りを引き出すこと（説明文の「スキンコンタクト」）はよくあるが、果皮ごと発酵させるわけではないので、オレンジワインとは呼ばない。このツールでは、オレンジワイン（例：ソーレ オレンジワイン ノンビオ）は色「白」で登録し、説明文の最初でふれている。',
+        table: {
+          head: ['種類', 'ぶどう', '造り方'],
+          rows: [
+            ['白', '主に白ぶどう', '搾った果汁だけを発酵させる'],
+            ['赤', '黒ぶどう', '果皮や種ごと発酵させ、色と渋みを引き出す'],
+            ['ロゼ', '主に黒ぶどう', '果皮と短い時間だけ漬けて、淡い色をつけるなど'],
+            ['オレンジ', '白ぶどう', '赤ワインのように果皮や種ごと発酵させる'],
+          ],
+        },
+        talk: 'オレンジワインは、白ぶどうを赤ワインと同じように皮ごと発酵させたワインです。オレンジは入っていないんですよ。',
+      },
+      {
+        term: 'オレンジワインの味わいと楽しみ方',
+        body: '果皮から渋み（タンニン）が出るので、白ワインなのに軽い赤ワインのような飲みごたえがある。多くは辛口で、熟したりんご、干したかんきつの皮、ナッツ、ハーブ、はちみつのような香りと表現される。温度は、冷やしすぎると香りが閉じたり渋みが苦く感じたりしやすいので、一般には白ワインより少し高めの12〜14℃くらいがすすめられる（造り手がもっと冷やすようすすめている商品もあるので、商品の説明があればそちらに従う）。渋みと酸があるので、カレーなどスパイスの効いた料理、キムチや納豆のような発酵食品、焼き魚、ローストチキンなど幅広く合わせやすい。繊細な魚介や軽いサラダには強すぎることもある。',
+        talk: '白ぶどうから造りますが、皮の渋みがあるので、カレーなどスパイスの効いた料理にも負けません。',
       },
     ],
   },
