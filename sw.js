@@ -40,7 +40,11 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       const networked = fetch(event.request)
         .then((response) => {
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, response.clone()));
+          // 正しく取れたものだけを控えに残す（エラー画面を残さない）。写しは、画面に渡す前にここで取る
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+          }
           return response;
         })
         .catch(() => cached);
