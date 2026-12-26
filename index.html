@@ -726,7 +726,7 @@ function scoreProduct(product, criteria) {
 
   if (criteria.regions && criteria.regions.length > 0) {
     totalCriteria++;
-    const matched = product.region != null && criteria.regions.includes(product.region);
+    const matched = regionValuesOf(product).some((r) => criteria.regions.includes(r));
     if (matched) matchedCount++;
     breakdown.region = matched;
   }
@@ -1129,6 +1129,12 @@ const MULTI_TAG_FIELDS = [
   { key: 'pairingTags', values: (p) => p.pairingTags || [] },
   { key: 'varieties', values: (p) => p.varieties || [] },
 ];
+// 産地の欄から地方の名前だけを取り出す（2026-12-26）。「長野（塩尻・桔梗ヶ原）」→ 長野、「山梨県」→ 山梨、「アブルッツォ／プーリア」→ 2つ。
+// 以前は欄の文字がまるごと同じときだけ当たり、細かい地名の付いた品が地方のボタンで出なかった。
+// かっこの中（ブドウの産地などの補足）は見ない
+function regionValuesOf(p) {
+  return String((p && p.region) || '').replace(/（[^）]*）/g, '').split('／').map((v) => v.trim().replace(/県$/, '')).filter(Boolean);
+}
 function productVolumeText(p) { return (p && p.size) || ''; }
 // 品種と同じ名前の地名。この言葉で探したときは、産地の欄だけで当たった品を説明文の段（後ろ）に回す
 // （「甲州」で甲州市のメルローなどが甲州ぶどうと同じ段に並ばないように。全品種で調べて当てはまるのは甲州だけ。2026-12-19）
@@ -1146,7 +1152,7 @@ function abvOf() { return null; } // 度数の欄がないので「13度」は�
 const EXACT_TERMS = exactTermTable([
   ...COLORS.map((c) => [c, (p) => p.color === c]),
   ...COUNTRIES.filter((c) => c !== 'その他').map((c) => [c, (p) => p.country === c]),
-  ...Object.values(REGIONS_BY_COUNTRY).flat().map((r) => [r, (p) => p.region === r]),
+  ...Object.values(REGIONS_BY_COUNTRY).flat().map((r) => [r, (p) => regionValuesOf(p).includes(r)]),
 ]);
 // 本流かどうか：500ml 未満（ハーフ・ミニ・缶）は、お客さんが容量を求めていないときだけ同点の後ろへ（2026-12-11 第2弾）。
 // ワインには容量のボタンがないので、フリーワードに容量（○ml・○cl・○L）や「ハーフ」「ミニ」があれば「求めた」とみなす
