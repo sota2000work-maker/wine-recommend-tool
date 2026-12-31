@@ -295,6 +295,11 @@
   .pcTags .tag.tagMore { background: transparent; border-style: dashed; color: var(--ink-soft); }
   .pcard .match { font-size: 12px; margin: 2px 6px 2px 0; }
   .pcard .match.textHit { color: var(--ink-soft); background: #ececec; }
+  /* 一部だけ合う商品（2026-12-31）：区切り・薄い背景・合っていない条件の札 */
+  .partialDivider { margin: 22px 0 10px; padding: 10px 8px; border-top: 3px solid #b5651d; background: #fdf0e0; color: #7a3e08; border-radius: 0 0 10px 10px; text-align: center; font-weight: 700; font-size: 15px; }
+  .partialDivider small { display: block; margin-top: 2px; font-weight: normal; font-size: 12px; }
+  .pcard.partial { background: var(--cream); box-shadow: none; }
+  .pcard .match.miss { color: #7a3e08; background: #fdf0e0; border: 1px solid #e3b98a; }
   .pcard > .pcVariants { grid-column: 2 / -1; grid-row: 6; margin: 2px 0 0; font-size: 12px; color: var(--ink-soft); }
   .pcard.noimg > .pcVariants { grid-column: 1 / -1; }
   .zeroGuide { margin: 4px 0 12px; }
@@ -1118,6 +1123,17 @@ function relaxSuggestions(products, criteria, groups, opts) {
     .filter((r) => r.count > 0)
     .sort((a, b) => b.count - a.count)
     .slice(0, 3);
+}
+// 一部だけ合う品の札：合っていない条件の名前（2026-12-31）。groups は画面の RELAX_GROUPS（bd＝breakdown の名前、missTag＝「のタグなし」など）。
+// タグがないだけで「合わない」と確かめたわけではないので、「合わない」とは書かない
+function missLabels(breakdown, criteria, groups) {
+  const bd = breakdown || {};
+  return groups.filter((g) => g.bd && g.bd in bd && isMissed(bd[g.bd])).map((g) => {
+    if (g.bd === 'price' && bd.price === null) return '価格不明';
+    if (!g.missTag) return g.label + 'が条件外';
+    const vals = [].concat(...g.keys.map((k) => (criteria && Array.isArray(criteria[k]) ? criteria[k] : [])));
+    return (vals.length === 1 ? vals[0] : '選んだ' + g.label) + g.missTag;
+  });
 }
 // ==== 並び・容量まとめ・検索の当たり方（4ツール共通。ここまで）====
 
@@ -2478,21 +2494,22 @@ const LIST_QUICK_VALUES = [...COLORS, 'スパークリング'];
 function listQuickMatch(p, value) { return value === 'スパークリング' ? isTrue(p.sparkling) : p.color === value; }
 
 // 全部合う品がないときに「外すと何件」を数える条件の組（2026-12-11）。names＝チェックの name、ids＝そのほかの入力欄の id
+// bd＝点数の内訳（breakdown）の名前、missTag＝一部だけ合う品の札の言い方（なければ「◯◯が条件外」。2026-12-31）
 const RELAX_GROUPS = [
   { id: 'freeText', keys: ['freeText'], label: '言葉', ids: ['recommendFreeText'] },
-  { id: 'price', keys: ['priceBandIds', 'priceMin', 'priceMax'], label: '予算', names: ['price'], ids: ['priceMinInput', 'priceMaxInput'] },
-  { id: 'color', keys: ['colors'], label: '色', names: ['color'], showValue: true },
+  { id: 'price', keys: ['priceBandIds', 'priceMin', 'priceMax'], label: '予算', names: ['price'], ids: ['priceMinInput', 'priceMaxInput'], bd: 'price' },
+  { id: 'color', keys: ['colors'], label: '色', names: ['color'], showValue: true, bd: 'color' },
   { id: 'sparkling', keys: ['sparklingOnly'], label: 'スパークリングだけ', ids: ['sparklingOnly'] },
   { id: 'vegan', keys: ['veganOnly'], label: 'ヴィーガンだけ', ids: ['veganOnly'] },
   { id: 'organic', keys: ['organicOnly'], label: 'オーガニックだけ', ids: ['organicOnly'] },
   { id: 'shizuoka', keys: ['shizuokaOnly'], label: '静岡のワインだけ', ids: ['shizuokaOnly'] },
-  { id: 'country', keys: ['countries'], label: '国', names: ['country'], showValue: true },
-  { id: 'region', keys: ['regions'], label: '地方', names: ['region'], showValue: true },
-  { id: 'variety', keys: ['varieties'], label: '品種', names: ['variety'], showValue: true },
-  { id: 'sweetness', keys: ['sweetness'], label: '甘辛', names: ['sweetness'], showValue: true },
-  { id: 'body', keys: ['body'], label: 'ボディ', names: ['body'], showValue: true },
-  { id: 'tasteTag', keys: ['tasteTags'], label: '味わい', names: ['tasteTag'], showValue: true },
-  { id: 'pairing', keys: ['pairingTags'], label: '料理', names: ['pairing'], ids: ['pairingFreeText'], showValue: true },
+  { id: 'country', keys: ['countries'], label: '国', names: ['country'], showValue: true, bd: 'country' },
+  { id: 'region', keys: ['regions'], label: '地方', names: ['region'], showValue: true, bd: 'region' },
+  { id: 'variety', keys: ['varieties'], label: '品種', names: ['variety'], showValue: true, bd: 'varieties' },
+  { id: 'sweetness', keys: ['sweetness'], label: '甘辛', names: ['sweetness'], showValue: true, bd: 'sweetness' },
+  { id: 'body', keys: ['body'], label: 'ボディ', names: ['body'], showValue: true, bd: 'body' },
+  { id: 'tasteTag', keys: ['tasteTags'], label: '味わい', names: ['tasteTag'], showValue: true, bd: 'tasteTags', missTag: 'のタグなし' },
+  { id: 'pairing', keys: ['pairingTags'], label: '料理', names: ['pairing'], ids: ['pairingFreeText'], showValue: true, bd: 'pairingTags', missTag: 'のタグなし' },
 ];
 
 // ---------- 3ツール共通：商品カード ----------
@@ -2516,14 +2533,14 @@ function statusNoteHtml(p) {
 // cardTitlePrefixHtml / cardExtraClass / cardReasonHtml）は「ツールごとに違う部分」で定義する。
 // カードは「ひと目版」（2026-12-06）：写真・名前・価格・産地の1行・タグ3つまで（＋「+N」）。
 // 説明文・商品コード・未確認の注意は詳細画面だけに出す。
-// opts.selected＝今選んでいる条件の値（合うタグを先頭に）、opts.badge＝一致度、opts.extra＝料理の理由
+// opts.selected＝今選んでいる条件の値（合うタグを先頭に）、opts.badge＝合っていない条件など、opts.partial＝一部だけ合う品、opts.extra＝料理の理由
 function productCardHtml(p, opts) {
   const o = opts || {};
   const spec = cardSpecText(p);
   const tags = pickCardTags(cardTagItems(p), o.selected || [], CARD_TAG_MAX);
   const extraClass = cardExtraClass(p);
   return `
-    <div class="card pcard${hasThumb(p) ? '' : ' noimg'}${extraClass ? ' ' + extraClass : ''}" data-code="${escapeHtml(p.code)}">
+    <div class="card pcard${hasThumb(p) ? '' : ' noimg'}${extraClass ? ' ' + extraClass : ''}${o.partial ? ' partial' : ''}" data-code="${escapeHtml(p.code)}">
       ${thumbHtml(p)}
       <h3 class="pcName">${isBackorder(p) ? '<span class="backorderMark">店頭になし</span>' : ''}${featuredMarkHtml(p)}${sideMarkHtml(p)}${cardTitlePrefixHtml(p)}${escapeHtml(p.name)}</h3>
       <div class="pcPrice">${escapeHtml(priceText(p))}</div>
@@ -2542,13 +2559,35 @@ function productCardHtml(p, opts) {
 // 2026-12-11 設計書 共通\docs\specs\2026-12-11-ranking-search-fix-design.md。4ツールで一字一句同じ（共通\ranking_sync.test.js）。
 // 条件の組（RELAX_GROUPS）はツールごとに違うので、「一覧タブ：検索欄」の近くに置く。
 
-// 一致度の印は「一部だけ合う」商品にだけ出す（全部合う商品は件数の見出しで分かる。2026-12-06）。
+// 一部だけ合う商品か（条件を選んでいて、全部は合わない）
+function isPartialHit(entry) { return entry.totalCriteria > 0 && entry.score < 1; }
+
+// 結果のカードを並べ、全部合う品と一部だけ合う品の変わり目に区切りを入れる（2026-12-31）。件数は「もっと見る」の先も含む。
+// 言葉と一緒に選ぶと、説明文だけで当たった品（後ろの段）で全部合う品に戻ることがあるので、そのときも区切る
+function resultCardsHtml(ordered, limit, selected, criteria) {
+  let prev = false;
+  return ordered.slice(0, limit).map((e, i) => {
+    const now = isPartialHit(e);
+    let head = '';
+    if (now !== prev) {
+      let n = 0;
+      while (i + n < ordered.length && isPartialHit(ordered[i + n]) === now) n++;
+      head = '<div class="partialDivider">' + (i > 0 ? 'ここから下は' : '') + (now ? '一部だけ合う商品' : '条件に全部合う商品') + '（' + n + '件）'
+        + '<small>' + (now ? '△ は合っていない条件です' : '言葉は説明文などで当たっています') + '</small></div>';
+    }
+    prev = now;
+    return head + renderResultCard(e, selected, criteria);
+  }).join('');
+}
+
+// 「△」の札は「一部だけ合う」商品にだけ出し、合っていない条件を書く（以前は「一致度 50%」。2026-12-31）。
 // フリーワードだけの検索（条件の数0）では出さない。説明文だけで当たった品には「説明文に一致」を添える（2026-12-11）
 // 添える言葉は entry.textHit（ワインの「甲州」で住所だけで当たった品は「産地に一致」。2026-12-19）
-function renderResultCard(entry, selected) {
-  const badge = (entry.totalCriteria > 0 && entry.score < 1 ? `<span class="match">一致度 ${Math.round(entry.score * 100)}%</span>` : '')
+function renderResultCard(entry, selected, criteria) {
+  const partial = isPartialHit(entry);
+  const badge = (partial ? `<span class="match miss">△ ${escapeHtml(missLabels(entry.breakdown, criteria, RELAX_GROUPS).join('／'))}</span>` : '')
     + (entry.textTier === 2 ? `<span class="match textHit">${entry.textHit || '説明文に一致'}</span>` : '');
-  return productCardHtml(entry.product, { badge, selected, extra: (cardReasonHtml(entry) || '') + variantsLineHtml(entry) });
+  return productCardHtml(entry.product, { badge, selected, partial, extra: (cardReasonHtml(entry) || '') + variantsLineHtml(entry) });
 }
 
 // 一覧の上の「店のおすすめ」の枠（2026-12-21）。一覧は印で動かさず、条件に全部合って名前などで当たった印の品を1品だけ別に出す。
@@ -2664,10 +2703,10 @@ function runSearch(keepLimit) {
     + (notes.length ? `<small>${notes.join('／')}</small>` : '');
   document.getElementById('resultsCount').innerHTML = countHtml;
   bar.classList.remove('hidden');
-  const backorderHtml = rest > 0 ? '' : backorderSectionHtml(backorderHits.map((e) => renderResultCard(e, selected)).join(''), backorderHits.length);
+  const backorderHtml = rest > 0 ? '' : backorderSectionHtml(backorderHits.map((e) => renderResultCard(e, selected, criteria)).join(''), backorderHits.length);
   const guideHtml = zeroGuideHtml(criteria, fullCount); // 0件・全部合う品がないときの案内（2026-12-11）
   resultsEl.innerHTML = guideHtml + (top.length > 0
-    ? featuredPickHtml(ordered, selected) + top.map((e) => renderResultCard(e, selected)).join('')
+    ? featuredPickHtml(ordered, selected) + resultCardsHtml(ordered, resultsLimit, selected, criteria)
       + (rest > 0 ? `<button type="button" id="resultsMoreButton" class="secondary" style="width:100%;">もっと見る（残り${rest}件）</button>` : '')
     : (backorderHits.length > 0
       ? '<p class="muted">店頭の商品には条件に合うものがありませんでした。</p>'
