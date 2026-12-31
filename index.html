@@ -937,10 +937,14 @@ function rankEntry(product, criteria, tier, dayText) {
   });
 }
 
-// 並びの比べ方（店のおすすめ・日替わりの前まで）：フリーワードの当たり方 → 一致率 → 合った条件の数 →
+// 条件に全部合う品か（条件が言葉だけのときも全部合う扱い）
+function isFullHit(e) { return !(e.totalCriteria > 0) || e.score === 1; }
+
+// 並びの比べ方（店のおすすめ・日替わりの前まで）：全部合う品か（2026-12-31）→ フリーワードの当たり方 → 一致率 → 合った条件の数 →
 // 外れた条件の重さ → 価格のはみ出し → 本流かどうか → 当たった数 → 説明文の裏付け（2026-12-11 第2弾）
 function compareCore(a, b) {
-  return rankNum(a.textTier, 1) - rankNum(b.textTier, 1)
+  return (isFullHit(a) ? 0 : 1) - (isFullHit(b) ? 0 : 1)
+    || rankNum(a.textTier, 1) - rankNum(b.textTier, 1)
     || rankNum(b.score, 0) - rankNum(a.score, 0)
     || rankNum(b.matchedCount, 0) - rankNum(a.matchedCount, 0)
     || rankNum(a.missWeight, 0) - rankNum(b.missWeight, 0)
@@ -1259,13 +1263,9 @@ function sortEntries(entries, mode) {
 // （以前は一致度順の先頭20件だけを価格順に並べ替えていたため、本当の最安・最高値が出なかった。2026-11修正）。
 function orderHits(hits, mode) {
   if (mode !== 'priceAsc' && mode !== 'priceDesc') return hits.slice();
-  const isFull = (e) => !(e.totalCriteria > 0) || e.score === 1;
-  // フリーワードの当たり方（名前などが先、説明文だけが後ろ）ごとに、全部合う品 → 一部だけ合う品の順に並べる（2026-12-11）
-  const byTier = (t) => hits.filter((e) => (rankNum(e.textTier, 1) === 2 ? 2 : 1) === t);
-  return [1, 2].reduce((acc, t) => {
-    const part = byTier(t);
-    return acc.concat(sortEntries(part.filter(isFull), mode), sortEntries(part.filter((e) => !isFull(e)), mode));
-  }, []);
+  // 全部合う品 → 一部だけ合う品。それぞれの中は、名前などで当たった品 → 説明文だけで当たった品（2026-12-31）
+  const pick = (full, t) => hits.filter((e) => isFullHit(e) === full && (rankNum(e.textTier, 1) === 2 ? 2 : 1) === t);
+  return [[true, 1], [true, 2], [false, 1], [false, 2]].reduce((acc, [full, t]) => acc.concat(sortEntries(pick(full, t), mode)), []);
 }
 
 // ---------- 4ツール共通：店のおすすめ・確認日（2026-11-29） ----------
@@ -2559,32 +2559,21 @@ function productCardHtml(p, opts) {
 // 2026-12-11 設計書 共通\docs\specs\2026-12-11-ranking-search-fix-design.md。4ツールで一字一句同じ（共通\ranking_sync.test.js）。
 // 条件の組（RELAX_GROUPS）はツールごとに違うので、「一覧タブ：検索欄」の近くに置く。
 
-// 一部だけ合う商品か（条件を選んでいて、全部は合わない）
-function isPartialHit(entry) { return entry.totalCriteria > 0 && entry.score < 1; }
-
-// 結果のカードを並べ、全部合う品と一部だけ合う品の変わり目に区切りを入れる（2026-12-31）。件数は「もっと見る」の先も含む。
-// 言葉と一緒に選ぶと、説明文だけで当たった品（後ろの段）で全部合う品に戻ることがあるので、そのときも区切る
+// 結果のカードを並べ、一部だけ合う品の始まりに区切りを1回入れる（2026-12-31）。件数は「もっと見る」の先も含む。
+// 全部合う品は必ず先に並ぶ（scoring.js の compareCore・orderHits）
 function resultCardsHtml(ordered, limit, selected, criteria) {
-  let prev = false;
-  return ordered.slice(0, limit).map((e, i) => {
-    const now = isPartialHit(e);
-    let head = '';
-    if (now !== prev) {
-      let n = 0;
-      while (i + n < ordered.length && isPartialHit(ordered[i + n]) === now) n++;
-      head = '<div class="partialDivider">' + (i > 0 ? 'ここから下は' : '') + (now ? '一部だけ合う商品' : '条件に全部合う商品') + '（' + n + '件）'
-        + '<small>' + (now ? '△ は合っていない条件です' : '言葉は説明文などで当たっています') + '</small></div>';
-    }
-    prev = now;
-    return head + renderResultCard(e, selected, criteria);
-  }).join('');
+  const start = ordered.findIndex((e) => !isFullHit(e));
+  return ordered.slice(0, limit).map((e, i) => (i === start
+    ? '<div class="partialDivider">' + (i > 0 ? 'ここから下は' : '') + '一部だけ合う商品（' + (ordered.length - start) + '件）'
+      + '<small>△ は合っていない条件です</small></div>'
+    : '') + renderResultCard(e, selected, criteria)).join('');
 }
 
 // 「△」の札は「一部だけ合う」商品にだけ出し、合っていない条件を書く（以前は「一致度 50%」。2026-12-31）。
 // フリーワードだけの検索（条件の数0）では出さない。説明文だけで当たった品には「説明文に一致」を添える（2026-12-11）
 // 添える言葉は entry.textHit（ワインの「甲州」で住所だけで当たった品は「産地に一致」。2026-12-19）
 function renderResultCard(entry, selected, criteria) {
-  const partial = isPartialHit(entry);
+  const partial = !isFullHit(entry);
   const badge = (partial ? `<span class="match miss">△ ${escapeHtml(missLabels(entry.breakdown, criteria, RELAX_GROUPS).join('／'))}</span>` : '')
     + (entry.textTier === 2 ? `<span class="match textHit">${entry.textHit || '説明文に一致'}</span>` : '');
   return productCardHtml(entry.product, { badge, selected, partial, extra: (cardReasonHtml(entry) || '') + variantsLineHtml(entry) });
